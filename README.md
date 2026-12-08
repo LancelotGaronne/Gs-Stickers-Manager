@@ -85,6 +85,8 @@ base64 -w 0 release.keystore
 ├── .github/workflows/   # CI / Release 工作流
 ├── app/                 # Android 应用模块（待添加）
 ├── build.gradle.kts     # 根构建脚本（待添加）
+├── README/              # README 配图与其他语言版本
+│   └── images/
 ├── .gitignore
 ├── .gitattributes
 ├── LICENSE
