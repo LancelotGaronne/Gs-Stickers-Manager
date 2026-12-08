@@ -46,3 +46,7 @@ desktop.ini
 
 # ---- 工具缓存 ----
 .mimosa/
+.zcode/
+
+# ---- 笔记 ----
+G's_Stickers_Manager.md

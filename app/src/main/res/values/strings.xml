@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">小G贴贴</string>
+
+    <!-- 主导航 -->
+    <string name="tab_packs">表情管理</string>
+    <string name="tab_about">软件详情</string>
+    <string name="menu_add_stickers">添加表情</string>
+    <string name="menu_new_pack">新建表情包</string>
+    <string name="menu_export">导出表情包</string>
+    <string name="menu_import">导入表情包</string>
+
+    <!-- 通用动作 -->
+    <string name="action_cancel">取消</string>
+    <string name="action_confirm">确认</string>
+    <string name="action_save">保存</string>
+    <string name="action_discard">不保存</string>
+    <string name="action_delete">删除</string>
+    <string name="action_rename">重命名</string>
+    <string name="action_set_cover">设置封面</string>
+    <string name="action_multi_select">多选</string>
+    <string name="action_export">导出</string>
+    <string name="action_move_to">移动到…</string>
+    <string name="action_select_all">全选</string>
+    <string name="action_close">关闭</string>
+    <string name="action_share">分享</string>
+    <string name="action_choose_files">选择文件</string>
+    <string name="action_remove">移除</string>
+    <string name="action_restore_default_cover">恢复默认头像</string>
+    <string name="action_back">返回</string>
+    <string name="action_more">更多</string>
+
+    <!-- 标题 -->
+    <string name="title_new_pack">新建表情包</string>
+    <string name="title_rename_pack">重命名表情包</string>
+    <string name="title_add_stickers">添加表情</string>
+    <string name="title_export_packs">导出表情包</string>
+    <string name="title_select_cover">设置封面</string>
+    <string name="title_move_to_pack">移动到表情包</string>
+    <string name="title_unsaved">当前更改未保存</string>
+    <string name="title_preview">表情预览</string>
+
+    <!-- 文案 -->
+    <string name="message_unsaved">是否保存当前表情顺序的更改？</string>
+    <string name="label_pack_name">表情包名称</string>
+    <string name="label_select_pack">选择表情包（不选则放入“未分类”）</string>
+    <string name="label_selected_files">已选文件</string>
+    <string name="label_author">作者：%1$s</string>
+    <string name="label_unknown_author">未知</string>
+    <string name="label_sticker_count">%1$d 个表情</string>
+    <string name="label_selected_count">已选 %1$d 项</string>
+    <string name="empty_packs">还没有表情包\n点击右上角 + 添加表情</string>
+    <string name="empty_pack">这个表情包还没有表情\n点击右上角 + 添加表情</string>
+    <string name="no_files_selected">尚未选择文件</string>
+    <string name="name_blank_error">名称不能为空</string>
+    <string name="name_exists_error">名称已存在</string>
+    <string name="name_hint">例如：杏子</string>
+    <string name="hint_supported_formats">支持 GIF / PNG / JPG / WebP</string>
+    <string name="confirm_delete_pack">删除“%1$s”及其中的 %2$d 个表情？</string>
+    <string name="confirm_delete_packs">删除选中的 %1$d 个表情包及其全部表情？</string>
+    <string name="confirm_delete_stickers">删除选中的 %1$d 个表情？</string>
+    <string name="cover_default">默认头像</string>
+    <string name="export_filename">小G贴贴-导出.zip</string>
+    <string name="drag_to_sort">拖动排序</string>
+    <string name="empty_other_packs">没有其它表情包</string>
+    <string name="share_failed">无法分享该表情</string>
+
+    <!-- 操作结果 -->
+    <string name="message_pack_created">已创建「%1$s」</string>
+    <string name="message_pack_renamed">已重命名为「%1$s」</string>
+    <string name="message_packs_deleted">已删除 %1$d 个表情包</string>
+    <string name="message_stickers_added">已添加 %1$d 个表情</string>
+    <string name="message_stickers_added_skipped">已添加 %1$d 个表情，跳过 %2$d 个重复文件</string>
+    <string name="message_stickers_added_unsupported">已添加 %1$d 个表情，%2$d 个文件类型不支持</string>
+    <string name="message_stickers_added_all">已添加 %1$d 个表情，跳过 %2$d 个重复、%3$d 个不支持的文件</string>
+    <string name="message_no_stickers_added">没有添加任何表情</string>
+    <string name="message_imported">导入成功：%1$d 个表情包，%2$d 个表情</string>
+    <string name="message_imported_dupes">导入成功：%1$d 个表情包，%2$d 个表情（跳过 %3$d 个重复项）</string>
+    <string name="message_exported">已导出 %1$d 个表情</string>
+    <string name="message_stickers_deleted">已删除 %1$d 个表情</string>
+    <string name="message_stickers_moved">已移动 %1$d 个表情</string>
+    <string name="message_moved_dupes">已移动 %1$d 个表情，%2$d 个重复项已合并</string>
+    <string name="message_saved">已保存</string>
+    <string name="message_share_unsupported">暂不支持该动画格式</string>
+    <string name="error_generic">操作失败：%1$s</string>
+    <string name="share_chooser">分享表情</string>
+
+    <!-- 进行中 -->
+    <string name="busy_importing">正在导入…</string>
+    <string name="busy_exporting">正在导出…</string>
+    <string name="busy_adding">正在添加…</string>
+
+    <!-- 关于页 -->
+    <string name="about_description">一个本地优先的贴纸（GIF 表情）管理器。所有表情保存在应用私有目录，通过系统接口导入、导出与分享。</string>
+    <string name="about_version">版本 %1$s</string>
+    <string name="about_license">开源许可：GPL-3.0</string>
+    <string name="about_repo">GitHub 仓库</string>
+    <string name="about_placeholder">软件详情与设置项将在后续版本补充。</string>
+
+    <!-- 悬浮窗 -->
+    <string name="overlay_tile_label">小G贴贴</string>
+    <string name="overlay_channel_name">悬浮窗</string>
+    <string name="overlay_channel_description">保持悬浮气泡与快捷菜单运行</string>
+    <string name="overlay_notification_title">小G贴贴悬浮窗</string>
+    <string name="overlay_notification_text">点按气泡打开表情菜单</string>
+    <string name="overlay_notification_stop">关闭</string>
+    <string name="overlay_settings_title">悬浮窗（快捷设置磁贴）</string>
+    <string name="overlay_tile_hint">请下拉控制中心，进入编辑并把「小G贴贴」磁贴加入快捷开关</string>
+    <string name="overlay_permission_hint">需要先授予“显示在其他应用上层”权限</string>
+</resources>
