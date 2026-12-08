@@ -1,0 +1,48 @@
+# ---- Android / Gradle 构建产物 ----
+*.apk
+*.aar
+*.ap_
+*.aab
+*.dex
+*.class
+bin/
+gen/
+out/
+build/
+.gradle/
+.kotlin/
+captures/
+.externalNativeBuild/
+.cxx/
+lint/intermediates/
+lint/generated/
+lint/outputs/
+lint/temp/
+
+# Gradle Wrapper 需要提交，仅忽略其运行时缓存
+!gradle/wrapper/gradle-wrapper.jar
+
+# ---- 本地配置 / 签名信息（切勿提交）----
+local.properties
+keystore.properties
+signing.properties
+*.jks
+*.keystore
+*.p12
+google-services.json
+
+# ---- IDE ----
+.idea/
+*.iml
+.navigation/
+.fleet/
+*.hprof
+
+# ---- 日志与系统垃圾 ----
+*.log
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ---- 工具缓存 ----
+.mimosa/
