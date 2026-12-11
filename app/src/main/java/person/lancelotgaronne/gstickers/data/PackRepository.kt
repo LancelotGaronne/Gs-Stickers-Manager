@@ -115,9 +115,23 @@ class PackRepository(context: Context) {
             }
         }
 
-    /** coverHash 为 null 时恢复默认字母头像。 */
-    suspend fun setCover(packId: String, coverHash: String?): StickerPack =
+    /** 修改作者名；空字符串表示未填写。 */
+    suspend fun setAuthor(packId: String, author: String): StickerPack =
         withContext(Dispatchers.IO) {
+            mutex.withLock {
+                val pack = requirePackLocked(packId)
+                val normalized = author.trim()
+                if (pack.author == normalized) return@withLock pack
+
+                val updated = pack.copy(author = normalized, updatedAt = System.currentTimeMillis())
+                persistLocked(updated)
+                reloadLocked()
+                updated
+            }
+        }
+
+    /** coverHash 为 null 时恢复默认字母头像。 */
+    suspend fun setCover(packId: String, coverHash: String?): StickerPack =        withContext(Dispatchers.IO) {
             mutex.withLock {
                 val pack = requirePackLocked(packId)
                 val validated = coverHash?.takeIf { hash -> pack.stickers.any { it.hash == hash } }

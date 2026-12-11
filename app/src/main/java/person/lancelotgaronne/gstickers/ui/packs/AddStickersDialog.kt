@@ -71,8 +71,9 @@ private data class PickedFile(
 @Composable
 fun AddStickersDialog(
     packs: List<StickerPack>,
+    initialPackId: String? = null,
     isNameAvailable: (String) -> Boolean,
-    onCreatePack: (String, (StickerPack) -> Unit) -> Unit,
+    onCreatePack: (String, String, (StickerPack) -> Unit) -> Unit,
     onConfirm: (packId: String?, uris: List<Uri>) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -80,7 +81,7 @@ fun AddStickersDialog(
     val scope = rememberCoroutineScope()
 
     var files by remember { mutableStateOf<List<PickedFile>>(emptyList()) }
-    var selectedPackId by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedPackId by rememberSaveable(initialPackId) { mutableStateOf(initialPackId) }
     var showNewPackDialog by remember { mutableStateOf(false) }
     var resolving by remember { mutableStateOf(false) }
 
@@ -279,12 +280,12 @@ fun AddStickersDialog(
     }
 
     if (showNewPackDialog) {
-        PackNameDialog(
+        PackEditorDialog(
             title = stringResource(R.string.title_new_pack),
             isNameAvailable = isNameAvailable,
-            onConfirm = { name ->
+            onConfirm = { name, author ->
                 showNewPackDialog = false
-                onCreatePack(name) { pack -> selectedPackId = pack.id }
+                onCreatePack(name, author) { pack -> selectedPackId = pack.id }
             },
             onDismiss = { showNewPackDialog = false },
         )

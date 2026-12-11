@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,26 +26,16 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.DriveFileMove
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.BottomAppBar
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -63,16 +54,20 @@ import person.lancelotgaronne.gstickers.R
 import person.lancelotgaronne.gstickers.data.Sticker
 import person.lancelotgaronne.gstickers.ui.common.ConfirmDialog
 import person.lancelotgaronne.gstickers.ui.common.StickerThumb
-import person.lancelotgaronne.gstickers.ui.packs.PackNameDialog
 import person.lancelotgaronne.gstickers.viewmodel.PackDetailViewModel
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+/**
+ * 表情包主区域内容（不含 action bar）：
+ * 顶部返回/选择栏 + 表情列表 + 保存 FAB + 批量操作，切换时整体滑动。
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun PackDetailScreen(
+fun PackDetailContent(
     vm: PackDetailViewModel,
     onBack: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val pack by vm.pack.collectAsStateWithLifecycle()
@@ -83,13 +78,9 @@ fun PackDetailScreen(
     val allPacks by vm.packs.collectAsStateWithLifecycle()
 
     var previewSticker by remember { mutableStateOf<Sticker?>(null) }
-    var showRename by remember { mutableStateOf(false) }
-    var showCover by remember { mutableStateOf(false) }
-    var showDeletePack by remember { mutableStateOf(false) }
     var showDeleteStickers by remember { mutableStateOf(false) }
     var showMove by remember { mutableStateOf(false) }
     var showUnsaved by remember { mutableStateOf(false) }
-    var showOverflow by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         vm.events.collect { message ->
@@ -98,143 +89,127 @@ fun PackDetailScreen(
     }
 
     val currentPack = pack
+
     val handleBack: () -> Unit = {
-        if (dirty) showUnsaved = true else onBack()
+        when {
+            selectionMode -> vm.exitSelection()
+            dirty -> showUnsaved = true
+            else -> onBack()
+        }
     }
 
-    BackHandler(enabled = dirty) { showUnsaved = true }
+    BackHandler { handleBack() }
 
-    Scaffold(
-        topBar = {
+    Column(modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp)
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             if (selectionMode) {
-                TopAppBar(
-                    title = { Text(stringResource(R.string.label_selected_count, selected.size)) },
-                    navigationIcon = {
-                        IconButton(onClick = vm::exitSelection) {
-                            Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.action_close))
-                        }
-                    },
-                    actions = {
-                        TextButton(onClick = vm::selectAll) {
-                            Text(stringResource(R.string.action_select_all))
-                        }
-                    },
+                IconButton(onClick = vm::exitSelection) {
+                    Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.action_close))
+                }
+                Text(
+                    text = stringResource(R.string.label_selected_count, selected.size),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f),
                 )
+                TextButton(onClick = vm::selectAll) {
+                    Text(stringResource(R.string.action_select_all))
+                }
             } else {
-                TopAppBar(
-                    title = {
-                        Column {
-                            Text(
-                                text = currentPack?.name.orEmpty(),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.titleLarge,
-                            )
-                            Text(
-                                text = stringResource(R.string.label_sticker_count, currentPack?.stickers?.size ?: stickers.size),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = handleBack) {
-                            Icon(
-                                Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = stringResource(R.string.action_back),
-                            )
-                        }
-                    },
-                    actions = {
-                        Box {
-                            IconButton(onClick = { showOverflow = true }) {
-                                Icon(
-                                    Icons.Filled.MoreVert,
-                                    contentDescription = stringResource(R.string.action_more),
-                                )
-                            }
-                            DropdownMenu(
-                                expanded = showOverflow,
-                                onDismissRequest = { showOverflow = false },
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.action_rename)) },
-                                    leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
-                                    onClick = {
-                                        showOverflow = false
-                                        showRename = true
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.action_set_cover)) },
-                                    leadingIcon = { Icon(Icons.Filled.Image, contentDescription = null) },
-                                    enabled = currentPack?.stickers?.isNotEmpty() == true,
-                                    onClick = {
-                                        showOverflow = false
-                                        showCover = true
-                                    },
-                                )
-                                HorizontalDivider()
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            text = stringResource(R.string.action_delete),
-                                            color = MaterialTheme.colorScheme.error,
-                                        )
-                                    },
-                                    leadingIcon = {
-                                        Icon(
-                                            Icons.Filled.Delete,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.error,
-                                        )
-                                    },
-                                    onClick = {
-                                        showOverflow = false
-                                        showDeletePack = true
-                                    },
-                                )
-                            }
-                        }
-                    },
-                )
+                IconButton(onClick = handleBack) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = stringResource(R.string.action_back),
+                    )
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = currentPack?.name.orEmpty(),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.titleLarge,
+                    )
+                    Text(
+                        text = stringResource(
+                            R.string.label_sticker_count,
+                            currentPack?.stickers?.size ?: stickers.size,
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
             }
-        },
-        bottomBar = {
-            if (selectionMode) {
-                BottomAppBar {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceAround,
+        }
+
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+        ) {
+            when {
+                currentPack == null || stickers.isEmpty() -> {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        TextButton(
-                            onClick = { showMove = true },
-                            enabled = selected.isNotEmpty(),
-                        ) {
-                            Icon(Icons.Filled.DriveFileMove, contentDescription = null)
-                            Spacer(Modifier.width(6.dp))
-                            Text(stringResource(R.string.action_move_to))
-                        }
-                        TextButton(
-                            onClick = { showDeleteStickers = true },
-                            enabled = selected.isNotEmpty(),
-                        ) {
-                            Icon(
-                                Icons.Filled.Delete,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.error,
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(R.string.action_delete),
-                                color = MaterialTheme.colorScheme.error,
-                            )
+                        Text(
+                            text = stringResource(R.string.empty_pack),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+
+                else -> {
+                    val lazyListState = rememberLazyListState()
+                    val reorderState = rememberReorderableLazyListState(lazyListState) { from, to ->
+                        vm.moveSticker(from.index, to.index)
+                    }
+
+                    LazyColumn(
+                        state = lazyListState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            start = 16.dp,
+                            top = 4.dp,
+                            end = 16.dp,
+                            bottom = 96.dp,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(stickers, key = { it.hash }) { sticker ->
+                            ReorderableItem(state = reorderState, key = sticker.hash) { isDragging ->
+                                StickerRow(
+                                    packId = currentPack.id,
+                                    sticker = sticker,
+                                    selectionMode = selectionMode,
+                                    selected = sticker.hash in selected,
+                                    dragging = isDragging,
+                                    dragHandleModifier = Modifier.longPressDraggableHandle(
+                                        enabled = !selectionMode,
+                                    ),
+                                    onClick = {
+                                        if (selectionMode) {
+                                            vm.toggleSelection(sticker.hash)
+                                        } else {
+                                            previewSticker = sticker
+                                        }
+                                    },
+                                    onLongClick = {
+                                        if (!selectionMode) vm.enterSelection(sticker.hash)
+                                    },
+                                )
+                            }
                         }
                     }
                 }
             }
-        },
-        floatingActionButton = {
+
             if (!selectionMode) {
                 FloatingActionButton(
                     onClick = {
@@ -244,6 +219,9 @@ fun PackDetailScreen(
                             }
                         }
                     },
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(16.dp),
                     containerColor = if (dirty) {
                         MaterialTheme.colorScheme.primaryContainer
                     } else {
@@ -261,68 +239,39 @@ fun PackDetailScreen(
                     )
                 }
             }
-        },
-    ) { paddingValues ->
-        when {
-            currentPack == null -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(paddingValues),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(stringResource(R.string.empty_pack), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
+        }
 
-            stickers.isEmpty() -> {
-                Box(
+        if (selectionMode) {
+            Surface(tonalElevation = 3.dp) {
+                Row(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .padding(paddingValues),
-                    contentAlignment = Alignment.Center,
+                        .fillMaxWidth()
+                        .height(64.dp),
+                    horizontalArrangement = Arrangement.SpaceAround,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(stringResource(R.string.empty_pack), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-
-            else -> {
-                val lazyListState = rememberLazyListState()
-                val reorderState = rememberReorderableLazyListState(lazyListState) { from, to ->
-                    vm.moveSticker(from.index, to.index)
-                }
-
-                LazyColumn(
-                    state = lazyListState,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(paddingValues),
-                    contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 96.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(stickers, key = { it.hash }) { sticker ->
-                        ReorderableItem(state = reorderState, key = sticker.hash) { isDragging ->
-                            StickerRow(
-                                packId = currentPack.id,
-                                sticker = sticker,
-                                selectionMode = selectionMode,
-                                selected = sticker.hash in selected,
-                                dragging = isDragging,
-                                dragHandleModifier = Modifier.longPressDraggableHandle(
-                                    enabled = !selectionMode,
-                                ),
-                                onClick = {
-                                    if (selectionMode) {
-                                        vm.toggleSelection(sticker.hash)
-                                    } else {
-                                        previewSticker = sticker
-                                    }
-                                },
-                                onLongClick = {
-                                    if (!selectionMode) vm.enterSelection(sticker.hash)
-                                },
-                            )
-                        }
+                    TextButton(
+                        onClick = { showMove = true },
+                        enabled = selected.isNotEmpty(),
+                    ) {
+                        Icon(Icons.Filled.DriveFileMove, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.action_move_to))
+                    }
+                    TextButton(
+                        onClick = { showDeleteStickers = true },
+                        enabled = selected.isNotEmpty(),
+                    ) {
+                        Icon(
+                            Icons.Filled.Delete,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.action_delete),
+                            color = MaterialTheme.colorScheme.error,
+                        )
                     }
                 }
             }
@@ -334,47 +283,6 @@ fun PackDetailScreen(
             packId = currentPack?.id.orEmpty(),
             sticker = sticker,
             onDismiss = { previewSticker = null },
-        )
-    }
-
-    if (showRename && currentPack != null) {
-        PackNameDialog(
-            title = stringResource(R.string.title_rename_pack),
-            initialName = currentPack.name,
-            isNameAvailable = vm::isNameAvailable,
-            onConfirm = { name ->
-                vm.rename(name) { showRename = false }
-            },
-            onDismiss = { showRename = false },
-        )
-    }
-
-    if (showCover && currentPack != null) {
-        CoverPickerDialog(
-            pack = currentPack,
-            onSelect = { hash ->
-                vm.setCover(hash)
-                showCover = false
-            },
-            onDismiss = { showCover = false },
-        )
-    }
-
-    if (showDeletePack && currentPack != null) {
-        ConfirmDialog(
-            title = stringResource(R.string.action_delete),
-            text = stringResource(
-                R.string.confirm_delete_pack,
-                currentPack.name,
-                currentPack.stickers.size,
-            ),
-            confirmText = stringResource(R.string.action_delete),
-            destructive = true,
-            onConfirm = {
-                showDeletePack = false
-                vm.deletePack(onDeleted = onBack)
-            },
-            onDismiss = { showDeletePack = false },
         )
     }
 
@@ -465,7 +373,6 @@ private fun StickerRow(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // 拖拽柄与行点击区域分离，长按拖拽不会误触发多选。
             Box(
                 modifier = Modifier
                     .size(44.dp)

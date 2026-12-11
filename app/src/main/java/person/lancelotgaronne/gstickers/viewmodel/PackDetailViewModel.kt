@@ -150,6 +150,14 @@ class PackDetailViewModel(
         }
     }
 
+    fun setAuthor(author: String, onSaved: (() -> Unit)? = null) {
+        viewModelScope.launch {
+            runCatching { repository.setAuthor(packId, author) }
+                .onSuccess { onSaved?.invoke() }
+                .onFailure { postError(it) }
+        }
+    }
+
     fun rename(newName: String, onRenamed: (() -> Unit)? = null) {
         viewModelScope.launch {
             runCatching { repository.renamePack(packId, newName) }

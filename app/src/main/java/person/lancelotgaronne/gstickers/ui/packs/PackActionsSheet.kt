@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +40,7 @@ fun PackActionsSheet(
     pack: StickerPack,
     onDismiss: () -> Unit,
     onRename: () -> Unit,
+    onEditAuthor: () -> Unit,
     onSetCover: () -> Unit,
     onMultiSelect: () -> Unit,
     onDelete: () -> Unit,
@@ -68,6 +70,7 @@ fun PackActionsSheet(
             )
             Spacer(Modifier.height(8.dp))
             SheetAction(Icons.Filled.Edit, stringResource(R.string.action_rename), onRename)
+            SheetAction(Icons.Filled.Person, stringResource(R.string.action_edit_author), onEditAuthor)
             SheetAction(
                 Icons.Filled.Image,
                 stringResource(R.string.action_set_cover),

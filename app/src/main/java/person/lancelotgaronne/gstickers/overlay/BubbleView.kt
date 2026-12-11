@@ -12,23 +12,28 @@ import kotlin.math.hypot
 import kotlin.math.min
 
 /**
- * 贴边悬浮气泡：圆形、半透明、随机 emoji。
- * 拖动与点击由 [OverlayService] 处理窗口位置与菜单。
+ * 贴边悬浮气泡：圆形、可配置背景/边框颜色，emoji 由服务轮播。
  */
 class BubbleView(context: Context) : View(context) {
 
     var onTap: (() -> Unit)? = null
     var onDrag: ((dx: Float, dy: Float, finished: Boolean) -> Unit)? = null
+    var onTouchDown: (() -> Unit)? = null
 
     private val density = resources.displayMetrics.density
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
-    private val circlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+    private val backgroundPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+    private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2f * density
+        color = Color.TRANSPARENT
+    }
     private val emojiPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
         typeface = Typeface.DEFAULT
     }
 
-    private var emoji = EMOJIS.random()
+    private var emoji = "😀"
     private var downRawX = 0f
     private var downRawY = 0f
     private var lastRawX = 0f
@@ -37,11 +42,18 @@ class BubbleView(context: Context) : View(context) {
 
     init {
         isClickable = true
-        contentDescription = "悬浮窗按钮，点击打开表情菜单"
+        contentDescription = "悬浮窗按钮，点击打开表情窗口"
     }
 
-    fun refreshEmoji() {
-        emoji = EMOJIS.random()
+    fun setAppearance(backgroundColor: Int, borderColor: Int) {
+        backgroundPaint.color = backgroundColor
+        borderPaint.color = borderColor
+        invalidate()
+    }
+
+    fun setEmoji(value: String) {
+        if (value.isBlank() || value == emoji) return
+        emoji = value
         invalidate()
     }
 
@@ -49,11 +61,14 @@ class BubbleView(context: Context) : View(context) {
         super.onDraw(canvas)
         val centerX = width / 2f
         val centerY = height / 2f
-        val radius = min(width, height) / 2f - 2f * density
+        val radius = min(width, height) / 2f - borderPaint.strokeWidth
 
-        canvas.drawCircle(centerX, centerY, radius, circlePaint)
+        canvas.drawCircle(centerX, centerY, radius, backgroundPaint)
+        if (Color.alpha(borderPaint.color) > 0) {
+            canvas.drawCircle(centerX, centerY, radius, borderPaint)
+        }
 
-        emojiPaint.textSize = radius * 1.18f
+        emojiPaint.textSize = radius * 1.15f
         val metrics = emojiPaint.fontMetrics
         val baseline = centerY - (metrics.ascent + metrics.descent) / 2f
         canvas.drawText(emoji, centerX, baseline, emojiPaint)
@@ -62,6 +77,7 @@ class BubbleView(context: Context) : View(context) {
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                onTouchDown?.invoke()
                 downRawX = event.rawX
                 downRawY = event.rawY
                 lastRawX = event.rawX
@@ -107,13 +123,5 @@ class BubbleView(context: Context) : View(context) {
         super.performClick()
         onTap?.invoke()
         return true
-    }
-
-    private companion object {
-        val EMOJIS = listOf(
-            "😀", "😎", "🥳", "🤩", "😺", "🐶", "🐼", "🦊",
-            "🌸", "🍀", "⭐", "🌈", "🍡", "🎈", "✨", "🍭",
-            "🍥", "🐣", "🦄", "🍓", "🧸", "🎀", "💫", "🎵",
-        )
     }
 }

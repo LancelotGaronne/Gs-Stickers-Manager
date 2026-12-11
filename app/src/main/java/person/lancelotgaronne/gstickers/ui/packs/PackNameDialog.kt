@@ -51,7 +51,6 @@ fun PackNameDialog(
                     error = null
                 },
                 label = { Text(stringResource(R.string.label_pack_name)) },
-                placeholder = { Text(stringResource(R.string.name_hint)) },
                 singleLine = true,
                 isError = error != null,
                 supportingText = error?.let { message -> { Text(message) } },

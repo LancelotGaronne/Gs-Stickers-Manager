@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import person.lancelotgaronne.gstickers.data.ArchiveService
+import person.lancelotgaronne.gstickers.data.OverlaySettingsStore
 import person.lancelotgaronne.gstickers.data.PackRepository
 import person.lancelotgaronne.gstickers.data.StickerCaches
 
@@ -23,6 +24,9 @@ class GStickersApp : Application() {
     lateinit var archiveService: ArchiveService
         private set
 
+    lateinit var overlaySettings: OverlaySettingsStore
+        private set
+
     val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onCreate() {
@@ -30,6 +34,7 @@ class GStickersApp : Application() {
         repository = PackRepository(this)
         caches = StickerCaches(this, appScope)
         archiveService = ArchiveService(this, repository)
+        overlaySettings = OverlaySettingsStore(this)
         repository.cacheInvalidator = caches
 
         appScope.launch {

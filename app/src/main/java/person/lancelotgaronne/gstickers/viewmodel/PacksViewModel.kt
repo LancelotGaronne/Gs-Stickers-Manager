@@ -35,9 +35,13 @@ class PacksViewModel(
     fun isNameAvailable(name: String, exceptId: String? = null): Boolean =
         repository.isNameAvailable(name, exceptId)
 
-    fun createPack(name: String, onCreated: ((StickerPack) -> Unit)? = null) {
+    fun createPack(
+        name: String,
+        author: String = "",
+        onCreated: ((StickerPack) -> Unit)? = null,
+    ) {
         viewModelScope.launch {
-            runCatching { repository.createPack(name) }
+            runCatching { repository.createPack(name, author) }
                 .onSuccess { pack ->
                     _events.send(getApplication<Application>().getString(R.string.message_pack_created, pack.name))
                     onCreated?.invoke(pack)
@@ -72,6 +76,13 @@ class PacksViewModel(
     fun setCover(packId: String, coverHash: String?) {
         viewModelScope.launch {
             runCatching { repository.setCover(packId, coverHash) }
+                .onFailure { postError(it) }
+        }
+    }
+
+    fun setAuthor(packId: String, author: String) {
+        viewModelScope.launch {
+            runCatching { repository.setAuthor(packId, author) }
                 .onFailure { postError(it) }
         }
     }

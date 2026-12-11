@@ -17,6 +17,7 @@
     <string name="action_discard">不保存</string>
     <string name="action_delete">删除</string>
     <string name="action_rename">重命名</string>
+    <string name="action_edit_author">修改作者名</string>
     <string name="action_set_cover">设置封面</string>
     <string name="action_multi_select">多选</string>
     <string name="action_export">导出</string>
@@ -33,6 +34,7 @@
     <!-- 标题 -->
     <string name="title_new_pack">新建表情包</string>
     <string name="title_rename_pack">重命名表情包</string>
+    <string name="title_edit_author">修改作者名</string>
     <string name="title_add_stickers">添加表情</string>
     <string name="title_export_packs">导出表情包</string>
     <string name="title_select_cover">设置封面</string>
@@ -43,6 +45,9 @@
     <!-- 文案 -->
     <string name="message_unsaved">是否保存当前表情顺序的更改？</string>
     <string name="label_pack_name">表情包名称</string>
+    <string name="label_author_name">作者名</string>
+    <string name="author_dialog_message">为“%1$s”设置作者名</string>
+    <string name="author_empty_hint">留空时显示为“未知”</string>
     <string name="label_select_pack">选择表情包（不选则放入“未分类”）</string>
     <string name="label_selected_files">已选文件</string>
     <string name="label_author">作者：%1$s</string>
@@ -107,4 +112,40 @@
     <string name="overlay_settings_title">悬浮窗（快捷设置磁贴）</string>
     <string name="overlay_tile_hint">请下拉控制中心，进入编辑并把「小G贴贴」磁贴加入快捷开关</string>
     <string name="overlay_permission_hint">需要先授予“显示在其他应用上层”权限</string>
+    <string name="overlay_choose_pack">选择表情包</string>
+
+    <!-- 设置 -->
+    <string name="settings_section_overlay">悬浮窗</string>
+    <string name="settings_bubble_opacity">按钮不透明度</string>
+    <string name="settings_hidden_opacity">收起后不透明度</string>
+    <string name="settings_grid_columns">表情网格列数</string>
+    <string name="settings_grid_columns_value">每行 %1$d 个</string>
+    <string name="settings_light_colors">浅色模式</string>
+    <string name="settings_dark_colors">深色模式</string>
+    <string name="settings_bubble_background">按钮背景</string>
+    <string name="settings_bubble_border">按钮边框</string>
+    <string name="settings_popup_follows">窗口背景跟随按钮</string>
+    <string name="settings_popup_section">窗口</string>
+    <string name="settings_popup_background">窗口背景颜色</string>
+    <string name="settings_share_target">悬浮窗分享目标</string>
+    <string name="settings_share_hint">直接调用目标应用的图片分享入口；未安装或不支持时自动使用系统分享。</string>
+    <string name="settings_share_system">系统分享</string>
+    <string name="settings_share_wechat">微信</string>
+    <string name="settings_share_qq">QQ</string>
+    <string name="settings_share_tim">TIM</string>
+    <string name="settings_emoji_section">按钮 Emoji 轮播</string>
+    <string name="settings_emoji_mode_all">全部</string>
+    <string name="settings_emoji_mode_whitelist">白名单</string>
+    <string name="settings_emoji_mode_blacklist">黑名单</string>
+    <string name="settings_emoji_input_hint">输入要使用的 emoji</string>
+    <string name="settings_emoji_help">不输入时默认轮播全部 emoji；白名单只轮播输入的 emoji，黑名单则排除输入的 emoji。</string>
+    <string name="settings_reset">恢复默认设置</string>
+    <string name="settings_reset_done">已恢复默认设置</string>
+    <string name="settings_about">关于</string>
+    <string name="settings_color_picker_title">选择颜色</string>
+    <string name="settings_color_hex">十六进制颜色</string>
+    <string name="settings_color_invalid">颜色格式无效，请使用 #RRGGBB 或 #AARRGGBB</string>
+    <string name="settings_color_transparent">透明</string>
+    <string name="settings_color_custom">自定义</string>
+    <string name="settings_value_percent">%1$d%%</string>
 </resources>
