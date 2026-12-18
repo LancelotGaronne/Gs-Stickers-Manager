@@ -37,7 +37,7 @@ jobs:
         if: steps.project.outputs.present == 'true'
         uses: android-actions/setup-android@v3
         with:
-          packages: 'platforms;android-37 build-tools;36.0.0'
+          packages: 'platforms;android-37.0 build-tools;36.0.0'
 
       - name: Set up JDK 21
         if: steps.project.outputs.present == 'true'
@@ -94,7 +94,7 @@ jobs:
         if: steps.project.outputs.present == 'true'
         uses: android-actions/setup-android@v3
         with:
-          packages: 'platforms;android-37 build-tools;36.0.0'
+          packages: 'platforms;android-37.0 build-tools;36.0.0'
 
       - name: Set up JDK 21
         if: steps.project.outputs.present == 'true'
