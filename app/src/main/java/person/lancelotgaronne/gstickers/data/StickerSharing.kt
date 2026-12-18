@@ -1,8 +1,10 @@
 package person.lancelotgaronne.gstickers.data
 
 import android.content.ClipData
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -14,6 +16,7 @@ sealed interface ShareResult {
     data object FileMissing : ShareResult
     data object Unsupported : ShareResult
     data object Failed : ShareResult
+    data object NoTarget : ShareResult
 }
 
 /**
@@ -65,9 +68,31 @@ object StickerSharing {
                     if (launched) return@withContext ShareResult.Success
                 }
 
+                // 系统分享只保留 QQ、TIM、微信三个目标：查询所有处理图片分享的
+                // Activity，将不属于三个白名单包的全部放入 EXTRA_EXCLUDE_COMPONENTS。
+                val resolveInfos = context.packageManager.queryIntentActivities(
+                    send,
+                    PackageManager.MATCH_DEFAULT_ONLY,
+                )
+                val allowed = resolveInfos.filter {
+                    it.activityInfo.packageName in ALLOWED_SHARE_PACKAGES
+                }
+                if (allowed.isEmpty()) {
+                    return@withContext ShareResult.NoTarget
+                }
+                val excluded = resolveInfos
+                    .filter { it.activityInfo.packageName !in ALLOWED_SHARE_PACKAGES }
+                    .map {
+                        ComponentName(it.activityInfo.packageName, it.activityInfo.name)
+                    }
+                    .toTypedArray()
+
                 val chooser = Intent.createChooser(send, context.getString(R.string.share_chooser)).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    if (excluded.isNotEmpty()) {
+                        putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, excluded)
+                    }
                 }
                 context.startActivity(chooser)
                 ShareResult.Success
@@ -81,4 +106,11 @@ object StickerSharing {
         runCatching {
             context.packageManager.getLaunchIntentForPackage(packageName) != null
         }.getOrDefault(false)
+
+    /** 系统分享允许出现的应用包名：QQ、TIM、微信。 */
+    val ALLOWED_SHARE_PACKAGES = setOf(
+        "com.tencent.mobileqq",
+        "com.tencent.tim",
+        "com.tencent.mm",
+    )
 }

@@ -69,6 +69,7 @@
     <string name="drag_to_sort">拖动排序</string>
     <string name="empty_other_packs">没有其它表情包</string>
     <string name="share_failed">无法分享该表情</string>
+    <string name="share_no_target">未安装 QQ、TIM 或微信，无法分享</string>
 
     <!-- 操作结果 -->
     <string name="message_pack_created">已创建「%1$s」</string>
@@ -115,6 +116,11 @@
     <string name="overlay_choose_pack">选择表情包</string>
 
     <!-- 设置 -->
+    <string name="settings_section_title">设置</string>
+    <string name="settings_group_appearance">外观</string>
+    <string name="settings_group_window">窗口</string>
+    <string name="settings_group_share">分享</string>
+    <string name="settings_group_emoji">Emoji 轮播</string>
     <string name="settings_section_overlay">悬浮窗</string>
     <string name="settings_bubble_opacity">按钮不透明度</string>
     <string name="settings_hidden_opacity">收起后不透明度</string>
@@ -128,7 +134,7 @@
     <string name="settings_popup_section">窗口</string>
     <string name="settings_popup_background">窗口背景颜色</string>
     <string name="settings_share_target">悬浮窗分享目标</string>
-    <string name="settings_share_hint">直接调用目标应用的图片分享入口；未安装或不支持时自动使用系统分享。</string>
+    <string name="settings_share_hint">直接调用目标应用的图片分享入口；系统分享只会显示 QQ、TIM、微信。目标未安装或不支持时自动回退系统分享。</string>
     <string name="settings_share_system">系统分享</string>
     <string name="settings_share_wechat">微信</string>
     <string name="settings_share_qq">QQ</string>

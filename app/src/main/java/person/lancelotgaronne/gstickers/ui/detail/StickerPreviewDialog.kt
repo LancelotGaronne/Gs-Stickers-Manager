@@ -114,6 +114,12 @@ fun StickerPreviewDialog(
                             scope.launch {
                                 when (StickerSharing.share(context, packId, sticker)) {
                                     ShareResult.Success -> Unit
+                                    ShareResult.NoTarget -> Toast.makeText(
+                                        context,
+                                        R.string.share_no_target,
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+
                                     ShareResult.Unsupported -> Toast.makeText(
                                         context,
                                         R.string.message_share_unsupported,

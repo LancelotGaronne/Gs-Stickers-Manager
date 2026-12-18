@@ -92,6 +92,7 @@ fun AboutScreen(app: GStickersApp, modifier: Modifier = Modifier) {
             .padding(horizontal = 20.dp, vertical = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        // 1. 图标、名称、版本、简介
         LetterAvatar(
             name = stringResource(R.string.app_name),
             id = "about",
@@ -116,9 +117,59 @@ fun AboutScreen(app: GStickersApp, modifier: Modifier = Modifier) {
             modifier = Modifier.widthIn(max = 420.dp),
         )
 
+        // 2. 关于（三个入口样式与功能保持不变）
         Spacer(Modifier.height(24.dp))
-        SectionHeader(stringResource(R.string.settings_section_overlay))
+        SectionHeader(stringResource(R.string.settings_about))
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(Modifier.padding(vertical = 4.dp)) {
+                AboutRow(
+                    icon = { Icon(Icons.Filled.Description, contentDescription = null) },
+                    text = stringResource(R.string.about_license),
+                )
+                AboutRow(
+                    icon = { Icon(Icons.Filled.Code, contentDescription = null) },
+                    text = stringResource(R.string.about_repo),
+                    onClick = {
+                        runCatching {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(REPO_URL)))
+                        }
+                    },
+                )
+                AboutRow(
+                    icon = { Icon(Icons.Filled.Settings, contentDescription = null) },
+                    text = stringResource(R.string.overlay_settings_title),
+                    onClick = {
+                        if (!Settings.canDrawOverlays(context)) {
+                            runCatching {
+                                context.startActivity(
+                                    Intent(
+                                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                        Uri.parse("package:${context.packageName}"),
+                                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                )
+                            }
+                        } else {
+                            Toast.makeText(
+                                context,
+                                R.string.overlay_tile_hint,
+                                Toast.LENGTH_LONG,
+                            ).show()
+                        }
+                    },
+                )
+            }
+        }
 
+        // 3. 设置（按功能分组）
+        Spacer(Modifier.height(24.dp))
+        SectionHeader(stringResource(R.string.settings_section_title))
+
+        // 外观
+        GroupHeader(stringResource(R.string.settings_group_appearance))
         Surface(
             shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -143,30 +194,7 @@ fun AboutScreen(app: GStickersApp, modifier: Modifier = Modifier) {
                     },
                 )
                 HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                GridColumnsSetting(
-                    columns = settings.gridColumns,
-                    onDecrease = {
-                        app.overlaySettings.update {
-                            it.copy(gridColumns = (it.gridColumns - 1).coerceAtLeast(2))
-                        }
-                    },
-                    onIncrease = {
-                        app.overlaySettings.update {
-                            it.copy(gridColumns = (it.gridColumns + 1).coerceAtMost(6))
-                        }
-                    },
-                )
-            }
-        }
-
-        Spacer(Modifier.height(16.dp))
-        SectionHeader(stringResource(R.string.settings_light_colors))
-        Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column {
+                GroupSubHeader(stringResource(R.string.settings_light_colors))
                 ColorSetting(
                     label = stringResource(R.string.settings_bubble_background),
                     color = settings.lightBubbleColor,
@@ -178,17 +206,8 @@ fun AboutScreen(app: GStickersApp, modifier: Modifier = Modifier) {
                     color = settings.lightBorderColor,
                     onClick = { editingColor = ColorField.LIGHT_BORDER },
                 )
-            }
-        }
-
-        Spacer(Modifier.height(16.dp))
-        SectionHeader(stringResource(R.string.settings_dark_colors))
-        Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column {
+                HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                GroupSubHeader(stringResource(R.string.settings_dark_colors))
                 ColorSetting(
                     label = stringResource(R.string.settings_bubble_background),
                     color = settings.darkBubbleColor,
@@ -203,14 +222,29 @@ fun AboutScreen(app: GStickersApp, modifier: Modifier = Modifier) {
             }
         }
 
+        // 窗口
         Spacer(Modifier.height(16.dp))
-        SectionHeader(stringResource(R.string.settings_popup_section))
+        GroupHeader(stringResource(R.string.settings_group_window))
         Surface(
             shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column {
+                GridColumnsSetting(
+                    columns = settings.gridColumns,
+                    onDecrease = {
+                        app.overlaySettings.update {
+                            it.copy(gridColumns = (it.gridColumns - 1).coerceAtLeast(2))
+                        }
+                    },
+                    onIncrease = {
+                        app.overlaySettings.update {
+                            it.copy(gridColumns = (it.gridColumns + 1).coerceAtMost(6))
+                        }
+                    },
+                )
+                HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                 SwitchSetting(
                     label = stringResource(R.string.settings_popup_follows),
                     checked = settings.popupFollowsBubble,
@@ -229,8 +263,9 @@ fun AboutScreen(app: GStickersApp, modifier: Modifier = Modifier) {
             }
         }
 
+        // 分享
         Spacer(Modifier.height(16.dp))
-        SectionHeader(stringResource(R.string.settings_share_target))
+        GroupHeader(stringResource(R.string.settings_group_share))
         Surface(
             shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -275,8 +310,9 @@ fun AboutScreen(app: GStickersApp, modifier: Modifier = Modifier) {
             }
         }
 
+        // Emoji 轮播
         Spacer(Modifier.height(16.dp))
-        SectionHeader(stringResource(R.string.settings_emoji_section))
+        GroupHeader(stringResource(R.string.settings_group_emoji))
         Surface(
             shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -333,60 +369,6 @@ fun AboutScreen(app: GStickersApp, modifier: Modifier = Modifier) {
         ) {
             Text(stringResource(R.string.settings_reset))
         }
-
-        Spacer(Modifier.height(24.dp))
-        SectionHeader(stringResource(R.string.settings_about))
-        Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(Modifier.padding(vertical = 4.dp)) {
-                AboutRow(
-                    icon = { Icon(Icons.Filled.Description, contentDescription = null) },
-                    text = stringResource(R.string.about_license),
-                )
-                AboutRow(
-                    icon = { Icon(Icons.Filled.Code, contentDescription = null) },
-                    text = stringResource(R.string.about_repo),
-                    onClick = {
-                        runCatching {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(REPO_URL)))
-                        }
-                    },
-                )
-                AboutRow(
-                    icon = { Icon(Icons.Filled.Settings, contentDescription = null) },
-                    text = stringResource(R.string.overlay_settings_title),
-                    onClick = {
-                        if (!Settings.canDrawOverlays(context)) {
-                            runCatching {
-                                context.startActivity(
-                                    Intent(
-                                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                        Uri.parse("package:${context.packageName}"),
-                                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                                )
-                            }
-                        } else {
-                            Toast.makeText(
-                                context,
-                                R.string.overlay_tile_hint,
-                                Toast.LENGTH_LONG,
-                            ).show()
-                        }
-                    },
-                )
-            }
-        }
-
-        Spacer(Modifier.height(20.dp))
-        Text(
-            text = stringResource(R.string.about_placeholder),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
     }
 
     editingColor?.let { field ->
@@ -422,6 +404,31 @@ private fun SectionHeader(text: String) {
             color = MaterialTheme.colorScheme.primary,
         )
     }
+}
+
+@Composable
+private fun GroupHeader(text: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 2.dp),
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun GroupSubHeader(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 2.dp),
+    )
 }
 
 @Composable

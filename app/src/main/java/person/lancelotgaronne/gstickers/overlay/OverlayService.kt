@@ -29,7 +29,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import person.lancelotgaronne.gstickers.GStickersApp
 import person.lancelotgaronne.gstickers.MainActivity
@@ -64,7 +63,6 @@ class OverlayService : Service() {
     private var scrimParams: WindowManager.LayoutParams? = null
 
     private var idleJob: Job? = null
-    private var emojiJob: Job? = null
     private var bubbleAnimator: ValueAnimator? = null
 
     override fun onCreate() {
@@ -89,7 +87,6 @@ class OverlayService : Service() {
 
         isRunning = true
         updateTile(this)
-        startEmojiCycle()
 
         scope.launch {
             app.overlaySettings.settings.collect { updated ->
@@ -115,7 +112,6 @@ class OverlayService : Service() {
 
     override fun onDestroy() {
         idleJob?.cancel()
-        emojiJob?.cancel()
         bubbleAnimator?.cancel()
         hidePopup()
         removeBubble()
@@ -263,8 +259,16 @@ class OverlayService : Service() {
         val onRight = params.x + bubbleSizePx / 2 >= dm.widthPixels / 2
         val targetX = if (onRight) dm.widthPixels - bubbleSizePx else 0
         hiddenAtEdge = false
+        advanceEmoji()
         animateTo(targetX, settings.bubbleOpacity, 220)
         scheduleIdleHide()
+    }
+
+    /** 收起后再次唤出时切换一次 emoji。 */
+    private fun advanceEmoji() {
+        if (currentEmojis.isEmpty()) return
+        emojiIndex = (emojiIndex + 1) % currentEmojis.size
+        bubbleView?.setEmoji(currentEmojis[emojiIndex])
     }
 
     private fun animateTo(targetX: Int, targetAlpha: Float, durationMs: Long) {
@@ -301,22 +305,14 @@ class OverlayService : Service() {
         }
     }
 
-    private fun startEmojiCycle() {
-        emojiJob?.cancel()
-        emojiJob = scope.launch {
-            while (isActive) {
-                delay(EMOJI_INTERVAL_MS)
-                if (popupView != null || hiddenAtEdge) continue
-                if (currentEmojis.isEmpty()) continue
-                emojiIndex = (emojiIndex + 1) % currentEmojis.size
-                bubbleView?.setEmoji(currentEmojis[emojiIndex])
-            }
-        }
-    }
-
     private fun isNightMode(): Boolean {
         val mode = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
         return mode == Configuration.UI_MODE_NIGHT_YES
+    }
+
+    private fun systemDimensionPx(name: String): Int {
+        val id = resources.getIdentifier(name, "dimen", "android")
+        return if (id > 0) resources.getDimensionPixelSize(id) else 0
     }
 
     // ---- 弹出窗口 ----
@@ -335,20 +331,30 @@ class OverlayService : Service() {
 
         val dm = resources.displayMetrics
         val density = dm.density
-        val popupWidth = minOf((dm.widthPixels - 32 * density).toInt(), (380 * density).toInt())
-            .coerceAtLeast((240 * density).toInt())
-        val popupHeight = minOf((dm.heightPixels * 0.78f).toInt(), (560 * density).toInt())
-            .coerceAtLeast((260 * density).toInt())
+        val screenW = dm.widthPixels
+        val screenH = dm.heightPixels
+        val gap = (12 * density).toInt()
+        val centerX = params.x + bubbleSizePx / 2f
+        val centerY = params.y + bubbleSizePx / 2f
+        val leftHalf = centerX < screenW / 2f
+        val topHalf = centerY < screenH / 2f
 
-        val margin = (12 * density).toInt()
-        val popupX = if (params.x + bubbleSizePx / 2 < dm.widthPixels / 2) {
-            params.x + bubbleSizePx + margin
-        } else {
-            params.x - popupWidth - margin
-        }.coerceIn(margin, max(margin, dm.widthPixels - popupWidth - margin))
+        val halfW = screenW / 2
+        val halfH = screenH / 2
+        val quadrantLeft = if (leftHalf) 0 else screenW - halfW
+        val quadrantRight = quadrantLeft + halfW
+        val quadrantTop = if (topHalf) 0 else screenH - halfH
+        val quadrantBottom = quadrantTop + halfH
 
-        val popupY = (params.y + bubbleSizePx / 2 - popupHeight / 2)
-            .coerceIn(margin, max(margin, dm.heightPixels - popupHeight - margin))
+        val statusBar = if (topHalf) systemDimensionPx("status_bar_height") else 0
+        val navBar = if (!topHalf) systemDimensionPx("navigation_bar_height") else 0
+
+        val popupX = quadrantLeft + gap
+        val popupY = max(quadrantTop, statusBar) + gap
+        val popupRight = quadrantRight - gap
+        val popupBottom = minOf(quadrantBottom, screenH - navBar) - gap
+        val popupWidth = (popupRight - popupX).coerceAtLeast((180 * density).toInt())
+        val popupHeight = (popupBottom - popupY).coerceAtLeast((160 * density).toInt())
 
         val view = StickerPopupView(
             context = this,
@@ -423,6 +429,12 @@ class OverlayService : Service() {
         scope.launch {
             when (StickerSharing.share(this@OverlayService, packId, sticker, target)) {
                 ShareResult.Success -> Unit
+                ShareResult.NoTarget -> Toast.makeText(
+                    this@OverlayService,
+                    R.string.share_no_target,
+                    Toast.LENGTH_SHORT,
+                ).show()
+
                 ShareResult.Unsupported -> Toast.makeText(
                     this@OverlayService,
                     R.string.message_share_unsupported,
@@ -490,7 +502,6 @@ class OverlayService : Service() {
         private const val CHANNEL_ID = "overlay"
         private const val NOTIFICATION_ID = 1001
         private const val IDLE_HIDE_DELAY_MS = 5_000L
-        private const val EMOJI_INTERVAL_MS = 2_500L
 
         const val ACTION_STOP = "person.lancelotgaronne.gstickers.action.STOP_OVERLAY"
 
