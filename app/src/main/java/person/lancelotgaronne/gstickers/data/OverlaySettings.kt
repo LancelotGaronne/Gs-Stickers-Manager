@@ -129,6 +129,7 @@ class OverlaySettingsStore(context: Context) {
             .putString(KEY_EMOJI_MODE, next.emojiMode.name)
             .putString(KEY_EMOJI_INPUT, next.emojiInput)
             .putString(KEY_SHARE_TARGET, next.shareTarget.name)
+            .putInt(KEY_SHARE_MODE_VERSION, 1)
             .apply()
     }
 
@@ -139,6 +140,19 @@ class OverlaySettingsStore(context: Context) {
 
     private fun load(): OverlaySettings {
         val defaults = OverlaySettings()
+        // 0.0.3 及更早版本默认存的是 SYSTEM；升级到 0.0.4 时默认切到 AUTO。
+        val hasShareModeVersion = prefs.contains(KEY_SHARE_MODE_VERSION)
+        val storedTarget = prefs.getString(KEY_SHARE_TARGET, null)
+            ?.let { runCatching { OverlayShareTarget.valueOf(it) }.getOrNull() }
+            ?: defaults.shareTarget
+        val shareTarget = if (hasShareModeVersion) storedTarget else OverlayShareTarget.AUTO
+        if (!hasShareModeVersion) {
+            prefs.edit()
+                .putString(KEY_SHARE_TARGET, OverlayShareTarget.AUTO.name)
+                .putInt(KEY_SHARE_MODE_VERSION, 1)
+                .apply()
+        }
+
         return OverlaySettings(
             lightBubbleColor = prefs.getInt(KEY_LIGHT_BUBBLE, defaults.lightBubbleColor),
             lightBorderColor = prefs.getInt(KEY_LIGHT_BORDER, defaults.lightBorderColor),
@@ -153,9 +167,7 @@ class OverlaySettingsStore(context: Context) {
                 ?.let { runCatching { EmojiRotationMode.valueOf(it) }.getOrNull() }
                 ?: defaults.emojiMode,
             emojiInput = prefs.getString(KEY_EMOJI_INPUT, defaults.emojiInput).orEmpty(),
-            shareTarget = prefs.getString(KEY_SHARE_TARGET, null)
-                ?.let { runCatching { OverlayShareTarget.valueOf(it) }.getOrNull() }
-                ?: defaults.shareTarget,
+            shareTarget = shareTarget,
         ).normalized()
     }
 
@@ -179,5 +191,6 @@ class OverlaySettingsStore(context: Context) {
         const val KEY_EMOJI_MODE = "emoji_mode"
         const val KEY_EMOJI_INPUT = "emoji_input"
         const val KEY_SHARE_TARGET = "share_target"
+        const val KEY_SHARE_MODE_VERSION = "share_mode_version"
     }
 }
