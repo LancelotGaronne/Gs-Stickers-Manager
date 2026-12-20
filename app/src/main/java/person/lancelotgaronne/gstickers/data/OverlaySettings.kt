@@ -13,6 +13,7 @@ enum class EmojiRotationMode {
 }
 
 enum class OverlayShareTarget(val packageName: String?) {
+    AUTO(null),
     SYSTEM(null),
     WECHAT("com.tencent.mm"),
     QQ("com.tencent.mobileqq"),
@@ -32,7 +33,7 @@ data class OverlaySettings(
     val gridColumns: Int = 2,
     val emojiMode: EmojiRotationMode = EmojiRotationMode.ALL,
     val emojiInput: String = "",
-    val shareTarget: OverlayShareTarget = OverlayShareTarget.SYSTEM,
+    val shareTarget: OverlayShareTarget = OverlayShareTarget.AUTO,
 ) {
     fun bubbleColor(darkMode: Boolean): Int = if (darkMode) darkBubbleColor else lightBubbleColor
 

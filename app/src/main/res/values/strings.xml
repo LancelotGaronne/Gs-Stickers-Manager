@@ -134,8 +134,13 @@
     <string name="settings_popup_section">窗口</string>
     <string name="settings_popup_background">窗口背景颜色</string>
     <string name="settings_share_target">悬浮窗分享目标</string>
-    <string name="settings_share_hint">直接调用目标应用的图片分享入口；系统分享只会显示 QQ、TIM、微信。目标未安装或不支持时自动回退系统分享。</string>
+    <string name="settings_share_hint">自动识别会在悬浮窗选择表情时读取当前前台应用，仅识别 QQ、TIM、微信；未授权或前台不是这三个应用时回退系统分享。系统分享同样只保留 QQ、TIM、微信。</string>
+    <string name="settings_share_auto">自动识别</string>
     <string name="settings_share_system">系统分享</string>
+    <string name="settings_usage_access_title">使用情况访问权限</string>
+    <string name="settings_usage_access_granted">已授权，将自动识别 QQ / TIM / 微信</string>
+    <string name="settings_usage_access_denied">未授权，无法识别前台应用；点击右侧按钮前往系统设置授权</string>
+    <string name="settings_usage_access_action">去授权</string>
     <string name="settings_share_wechat">微信</string>
     <string name="settings_share_qq">QQ</string>
     <string name="settings_share_tim">TIM</string>

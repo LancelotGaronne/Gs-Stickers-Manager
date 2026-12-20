@@ -1,5 +1,6 @@
 package person.lancelotgaronne.gstickers.ui.about
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -43,6 +44,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,11 +58,15 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import person.lancelotgaronne.gstickers.BuildConfig
 import person.lancelotgaronne.gstickers.GStickersApp
 import person.lancelotgaronne.gstickers.R
 import person.lancelotgaronne.gstickers.data.EmojiRotationMode
+import person.lancelotgaronne.gstickers.data.ForegroundAppDetector
 import person.lancelotgaronne.gstickers.data.OverlayShareTarget
 import person.lancelotgaronne.gstickers.data.OverlaySettings
 import person.lancelotgaronne.gstickers.ui.common.ColorPickerDialog
@@ -277,6 +283,12 @@ fun AboutScreen(app: GStickersApp, modifier: Modifier = Modifier) {
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     ShareTargetChip(
+                        label = stringResource(R.string.settings_share_auto),
+                        selected = settings.shareTarget == OverlayShareTarget.AUTO,
+                    ) {
+                        app.overlaySettings.update { it.copy(shareTarget = OverlayShareTarget.AUTO) }
+                    }
+                    ShareTargetChip(
                         label = stringResource(R.string.settings_share_system),
                         selected = settings.shareTarget == OverlayShareTarget.SYSTEM,
                     ) {
@@ -307,6 +319,10 @@ fun AboutScreen(app: GStickersApp, modifier: Modifier = Modifier) {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (settings.shareTarget == OverlayShareTarget.AUTO) {
+                    HorizontalDivider(Modifier.padding(vertical = 10.dp))
+                    UsageAccessSetting(context)
+                }
             }
         }
 
@@ -388,6 +404,56 @@ fun AboutScreen(app: GStickersApp, modifier: Modifier = Modifier) {
             },
             onDismiss = { editingColor = null },
         )
+    }
+}
+
+@Composable
+private fun UsageAccessSetting(context: Context) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var granted by remember { mutableStateOf(ForegroundAppDetector.hasUsageAccess(context)) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                granted = ForegroundAppDetector.hasUsageAccess(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = stringResource(R.string.settings_usage_access_title),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Text(
+                text = stringResource(
+                    if (granted) {
+                        R.string.settings_usage_access_granted
+                    } else {
+                        R.string.settings_usage_access_denied
+                    },
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (!granted) {
+            TextButton(
+                onClick = {
+                    runCatching {
+                        context.startActivity(ForegroundAppDetector.usageAccessSettingsIntent())
+                    }
+                },
+            ) {
+                Text(stringResource(R.string.settings_usage_access_action))
+            }
+        }
     }
 }
 

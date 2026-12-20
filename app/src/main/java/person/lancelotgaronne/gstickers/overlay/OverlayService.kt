@@ -30,11 +30,14 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import person.lancelotgaronne.gstickers.GStickersApp
 import person.lancelotgaronne.gstickers.MainActivity
 import person.lancelotgaronne.gstickers.R
 import person.lancelotgaronne.gstickers.data.EmojiCatalog
+import person.lancelotgaronne.gstickers.data.ForegroundAppDetector
 import person.lancelotgaronne.gstickers.data.OverlaySettings
+import person.lancelotgaronne.gstickers.data.OverlayShareTarget
 import person.lancelotgaronne.gstickers.data.ShareResult
 import person.lancelotgaronne.gstickers.data.StickerSharing
 import kotlin.math.max
@@ -425,8 +428,15 @@ class OverlayService : Service() {
 
     private fun shareSticker(packId: String, sticker: person.lancelotgaronne.gstickers.data.Sticker) {
         hidePopup()
-        val target = settings.shareTarget
+        val configured = settings.shareTarget
         scope.launch {
+            val target = if (configured == OverlayShareTarget.AUTO) {
+                withContext(Dispatchers.IO) {
+                    ForegroundAppDetector.detectTarget(applicationContext)
+                } ?: OverlayShareTarget.SYSTEM
+            } else {
+                configured
+            }
             when (StickerSharing.share(this@OverlayService, packId, sticker, target)) {
                 ShareResult.Success -> Unit
                 ShareResult.NoTarget -> Toast.makeText(
