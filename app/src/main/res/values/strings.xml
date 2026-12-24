@@ -20,6 +20,8 @@
     <string name="action_edit_author">修改作者名</string>
     <string name="action_set_cover">设置封面</string>
     <string name="action_multi_select">多选</string>
+    <string name="action_batch_sort">批量排序</string>
+    <string name="action_batch_rename">批量改名</string>
     <string name="action_export">导出</string>
     <string name="action_move_to">移动到…</string>
     <string name="action_select_all">全选</string>
@@ -41,6 +43,8 @@
     <string name="title_move_to_pack">移动到表情包</string>
     <string name="title_unsaved">当前更改未保存</string>
     <string name="title_preview">表情预览</string>
+    <string name="title_batch_sort">批量排序</string>
+    <string name="title_batch_rename">批量改名</string>
 
     <!-- 文案 -->
     <string name="message_unsaved">是否保存当前表情顺序的更改？</string>
@@ -67,6 +71,8 @@
     <string name="cover_default">默认头像</string>
     <string name="export_filename">小G贴贴-导出.zip</string>
     <string name="drag_to_sort">拖动排序</string>
+    <string name="batch_sort_hint">按点击顺序编号（已选 %1$d 项）</string>
+    <string name="batch_rename_hint">修改名称后点击确认（共 %1$d 个表情）</string>
     <string name="empty_other_packs">没有其它表情包</string>
     <string name="share_failed">无法分享该表情</string>
     <string name="share_no_target">未安装 QQ、TIM 或微信，无法分享</string>
@@ -87,6 +93,8 @@
     <string name="message_stickers_moved">已移动 %1$d 个表情</string>
     <string name="message_moved_dupes">已移动 %1$d 个表情，%2$d 个重复项已合并</string>
     <string name="message_saved">已保存</string>
+    <string name="message_batch_sorted">已按选择顺序排列并保存</string>
+    <string name="message_batch_renamed">已修改 %1$d 个表情的名称</string>
     <string name="message_share_unsupported">暂不支持该动画格式</string>
     <string name="error_generic">操作失败：%1$s</string>
     <string name="share_chooser">分享表情</string>

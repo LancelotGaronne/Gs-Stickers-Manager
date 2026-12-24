@@ -26,8 +26,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DriveFileRenameOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Face
+import androidx.compose.material.icons.filled.FormatListNumbered
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
@@ -152,6 +154,9 @@ private fun PacksTab(
     var pendingDeletePacks by remember { mutableStateOf(emptySet<String>()) }
 
     val currentDetailPack = packs.firstOrNull { it.id == selectedPackId }
+    val currentDetailVm: PackDetailViewModel? = selectedPackId?.let { id ->
+        viewModel(key = "detail-$id", factory = AppViewModelFactories.detail(app, id))
+    }
 
     LaunchedEffect(Unit) {
         vm.events.collect { message ->
@@ -210,6 +215,8 @@ private fun PacksTab(
             onEditAuthor = { currentDetailPack?.let { authorPack = it } },
             onSetCover = { currentDetailPack?.let { coverPack = it } },
             onDelete = { currentDetailPack?.let { deletePack = it } },
+            onBatchSort = { currentDetailVm?.enterBatchSort() },
+            onBatchRename = { currentDetailVm?.enterBatchRename() },
         )
 
         AnimatedContent(
@@ -463,6 +470,8 @@ private fun PacksActionBar(
     onEditAuthor: () -> Unit,
     onSetCover: () -> Unit,
     onDelete: () -> Unit,
+    onBatchSort: () -> Unit,
+    onBatchRename: () -> Unit,
 ) {
     var showAddMenu by remember { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
@@ -572,6 +581,29 @@ private fun PacksActionBar(
                         onClick = {
                             showMoreMenu = false
                             onDelete()
+                        },
+                    )
+                    HorizontalDivider()
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.action_batch_sort)) },
+                        leadingIcon = {
+                            Icon(Icons.Filled.FormatListNumbered, contentDescription = null)
+                        },
+                        enabled = canSetCover,
+                        onClick = {
+                            showMoreMenu = false
+                            onBatchSort()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.action_batch_rename)) },
+                        leadingIcon = {
+                            Icon(Icons.Filled.DriveFileRenameOutline, contentDescription = null)
+                        },
+                        enabled = canSetCover,
+                        onClick = {
+                            showMoreMenu = false
+                            onBatchRename()
                         },
                     )
                 }

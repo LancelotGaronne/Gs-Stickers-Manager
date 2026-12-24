@@ -274,6 +274,35 @@ class PackRepository(context: Context) {
             }
         }
 
+    /** 批量修改表情名称；空名称会被忽略，保持原名。 */
+    suspend fun renameStickers(packId: String, names: Map<String, String>): StickerPack =
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                val pack = requirePackLocked(packId)
+                if (names.isEmpty()) return@withLock pack
+                var changed = false
+                val updatedStickers = pack.stickers.map { sticker ->
+                    val raw = names[sticker.hash] ?: return@map sticker
+                    val normalized = raw.trim()
+                    if (normalized.isEmpty() || normalized == sticker.name) {
+                        sticker
+                    } else {
+                        changed = true
+                        sticker.copy(name = normalized)
+                    }
+                }
+                if (!changed) return@withLock pack
+
+                val updated = pack.copy(
+                    stickers = updatedStickers,
+                    updatedAt = System.currentTimeMillis(),
+                )
+                persistLocked(updated)
+                reloadLocked()
+                updated
+            }
+        }
+
     /** 保存包内表情顺序（拖拽排序后调用）。 */
     suspend fun saveStickerOrder(packId: String, orderedHashes: List<String>): StickerPack =
         withContext(Dispatchers.IO) {
