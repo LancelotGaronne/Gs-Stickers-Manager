@@ -3,9 +3,6 @@ package person.lancelotgaronne.gstickers.data
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Movie
 import android.os.Build
 import android.util.LruCache
 import kotlinx.coroutines.CoroutineScope
@@ -18,11 +15,8 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.FileInputStream
 import java.io.FileOutputStream
 import kotlin.math.max
-import kotlin.math.min
-import kotlin.math.roundToInt
 
 data class CacheProgress(
     val total: Int = 0,
@@ -35,14 +29,17 @@ data class CacheProgress(
 sealed interface ShareFileResult {
     data class Ready(val file: File) : ShareFileResult
     data object Missing : ShareFileResult
-    data object UnsupportedAnimation : ShareFileResult
     data object Failed : ShareFileResult
 }
 
 /**
- * 预览缓存。
+ * 缓存管理。
  *
- * 静图缓存为 webp（最长边 320px）；动画缓存为低质量 gif（M4 生成）。
+ * - 预览缓存：webp（最长边 320px，质量 82），仅用于列表 / 悬浮窗缩略图；
+ * - 分享缓存：`cache/temp/share/v2/<hash>.gif`，内容是非 GIF 原始文件的完整拷贝，
+ *   仅扩展名改为 `.gif` 供 QQ / TIM / 微信识别；原始文件保持原格式不变；
+ * - GIF 表情分享时直接发送原文件，不经过任何缓存。
+ *
  * 缓存放在 cache/temp 下，系统清理后下次访问会自动重建。
  */
 class StickerCaches(
@@ -51,25 +48,28 @@ class StickerCaches(
 ) : StickerCacheInvalidator {
 
     private val staticDir = File(context.cacheDir, "temp/thumb/v1").apply { mkdirs() }
-    private val animatedDir = File(context.cacheDir, "temp/anim/v1").apply { mkdirs() }
-    private val shareDir = File(context.cacheDir, "temp/share/v1").apply { mkdirs() }
+    private val shareDir = File(context.cacheDir, "temp/share/v2").apply { mkdirs() }
 
     private val memoryCache = object : LruCache<String, Bitmap>(MEMORY_CACHE_BYTES) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
     }
     private val decodeGate = Semaphore(2)
-    private val animatedGate = Semaphore(1)
 
     private val _progress = MutableStateFlow(CacheProgress())
     val progress: StateFlow<CacheProgress> = _progress.asStateFlow()
+
+    init {
+        // 清理已废弃的动画预览缓存与旧版转码分享缓存，避免占用空间或被误用。
+        File(context.cacheDir, "temp/anim").deleteRecursively()
+        File(context.cacheDir, "temp/share/v1").deleteRecursively()
+    }
 
     fun sourceFile(packId: String, sticker: Sticker): File =
         File(context.filesDir, "packs/$packId/${sticker.hash}.${sticker.ext}")
 
     fun staticFile(hash: String): File = File(staticDir, "$hash.webp")
 
-    fun animatedFile(hash: String): File = File(animatedDir, "$hash.gif")
-
+    /** 非 GIF 表情分享用副本：内容为原文件字节，仅扩展名改为 .gif。 */
     fun shareGifFile(hash: String): File = File(shareDir, "$hash.gif")
 
     /**
@@ -108,19 +108,11 @@ class StickerCaches(
             staticBitmap(packId, sticker)
             _progress.value = CacheProgress(items.size, index + 1)
         }
-
-        // 动画缓存生成较慢，静图完成后在后台低优先级补齐。
-        items.filter { it.second.ext == "gif" }.forEach { (packId, sticker) ->
-            animatedPreview(packId, sticker)
-        }
     }
 
     override fun onStickersAdded(packId: String, stickers: Collection<Sticker>) {
         scope.launch {
             stickers.forEach { sticker -> staticBitmap(packId, sticker) }
-            stickers.filter { it.ext == "gif" }.forEach { sticker ->
-                animatedPreview(packId, sticker)
-            }
         }
     }
 
@@ -129,77 +121,57 @@ class StickerCaches(
             hashes.forEach { hash ->
                 memoryCache.remove(hash)
                 staticFile(hash).delete()
-                animatedFile(hash).delete()
                 shareGifFile(hash).delete()
             }
         }
     }
 
-    /** 生成悬浮窗使用的低质量动画预览；非 GIF 或失败时返回 null。 */
-    suspend fun animatedPreview(packId: String, sticker: Sticker): File? =
-        withContext(Dispatchers.IO) {
-            if (sticker.ext != "gif") return@withContext null
-            val target = animatedFile(sticker.hash)
-            if (target.isFile && target.length() > 0L) return@withContext target
-
-            val source = sourceFile(packId, sticker)
-            if (!source.isFile) return@withContext null
-
-            animatedGate.withPermit {
-                if (target.isFile && target.length() > 0L) return@withPermit target
-
-                val decoded = decodeGifFrames(source, ANIM_MAX_PX, ANIM_MAX_FRAMES)
-                val bytes = decoded?.let {
-                    runCatching {
-                        Gif89aEncoder.encode(it.frames, it.delaysCs, loop = true)
-                    }.getOrNull()
-                }
-
-                if (bytes == null) {
-                    // 解码失败时回退为原 GIF，保证悬浮窗仍能显示。
-                    runCatching {
-                        source.copyTo(target, overwrite = true)
-                        target
-                    }.getOrNull()
-                } else {
-                    if (writeBytes(target, bytes)) target else null
-                }
-            }
-        }
-
     /**
-     * 准备用于系统分享的文件：GIF 原样返回，静态图转成单帧 GIF，
-     * 动画 WebP / APNG 返回 UnsupportedAnimation。
+     * 准备用于系统分享的文件：
+     * - GIF 原文件直接返回；
+     * - 非 GIF 返回扩展名为 `.gif` 的原文件副本（字节内容不变）。
      */
     suspend fun prepareShareFile(packId: String, sticker: Sticker): ShareFileResult =
         withContext(Dispatchers.IO) {
             val source = sourceFile(packId, sticker)
             if (!source.isFile) return@withContext ShareFileResult.Missing
-            if (sticker.ext == "gif") return@withContext ShareFileResult.Ready(source)
-            if (isAnimatedNonGif(source, sticker.ext)) {
-                return@withContext ShareFileResult.UnsupportedAnimation
+            if (sticker.ext.equals("gif", ignoreCase = true)) {
+                return@withContext ShareFileResult.Ready(source)
             }
 
             val target = shareGifFile(sticker.hash)
-            if (target.isFile && target.length() > 0L) {
+            if (target.isFile && target.length() > 0L && target.length() == source.length()) {
                 return@withContext ShareFileResult.Ready(target)
             }
 
-            val bitmap = decodeSampled(source, SHARE_MAX_PX)
-                ?: return@withContext ShareFileResult.Failed
-            val bytes = runCatching { Gif89aEncoder.encodeSingleFrame(bitmap) }.getOrNull()
-                ?: return@withContext ShareFileResult.Failed
-            if (!writeBytes(target, bytes)) return@withContext ShareFileResult.Failed
-            ShareFileResult.Ready(target)
+            if (copyAsGif(source, target)) ShareFileResult.Ready(target) else ShareFileResult.Failed
         }
 
-    fun isAnimatedNonGif(file: File, ext: String): Boolean = when (ext.lowercase()) {
-        "webp" -> isAnimatedWebp(file)
-        "png" -> isApng(file)
-        else -> false
-    }
-
     // ---- 内部实现 ----
+
+    private fun copyAsGif(source: File, target: File): Boolean {
+        target.parentFile?.mkdirs()
+        val temp = File(target.parentFile, "${target.name}.tmp")
+        return try {
+            temp.delete()
+            source.inputStream().use { input ->
+                FileOutputStream(temp).use { output -> input.copyTo(output) }
+            }
+            if (temp.length() <= 0L) {
+                temp.delete()
+                return false
+            }
+            if (target.exists()) target.delete()
+            if (!temp.renameTo(target)) {
+                temp.copyTo(target, overwrite = true)
+                temp.delete()
+            }
+            target.isFile && target.length() == source.length()
+        } catch (e: Exception) {
+            temp.delete()
+            false
+        }
+    }
 
     private fun generateStatic(
         packId: String,
@@ -264,154 +236,8 @@ class StickerCaches(
         }
     }
 
-    private data class GifFrames(
-        val frames: List<Bitmap>,
-        val delaysCs: List<Int>,
-    )
-
-    @Suppress("DEPRECATION")
-    private fun decodeGifFrames(file: File, maxPx: Int, maxFrames: Int): GifFrames? {
-        val bytes = runCatching { file.readBytes() }.getOrNull() ?: return null
-        val movie = runCatching { Movie.decodeByteArray(bytes, 0, bytes.size) }.getOrNull()
-            ?: return null
-        val sourceWidth = movie.width()
-        val sourceHeight = movie.height()
-        if (sourceWidth <= 0 || sourceHeight <= 0) return null
-
-        val scale = min(1f, maxPx.toFloat() / max(sourceWidth, sourceHeight))
-        val width = max(1, (sourceWidth * scale).roundToInt())
-        val height = max(1, (sourceHeight * scale).roundToInt())
-        val duration = movie.duration().coerceAtLeast(0)
-
-        val steps = if (duration <= 0) {
-            1
-        } else {
-            ((duration + ANIM_FRAME_INTERVAL_MS - 1) / ANIM_FRAME_INTERVAL_MS)
-                .coerceIn(1, maxFrames)
-        }
-        val stepMs = if (steps <= 1) 0 else (duration / steps).coerceAtLeast(ANIM_FRAME_INTERVAL_MS)
-
-        val frames = ArrayList<Bitmap>(steps)
-        val delays = ArrayList<Int>(steps)
-        var time = 0
-        repeat(steps) {
-            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-            bitmap.eraseColor(Color.TRANSPARENT)
-            val canvas = Canvas(bitmap)
-            canvas.scale(width.toFloat() / sourceWidth, height.toFloat() / sourceHeight)
-            movie.setTime(time)
-            movie.draw(canvas, 0f, 0f)
-            frames += bitmap
-            delays += ((if (stepMs == 0) 100 else stepMs) / 10).coerceAtLeast(2)
-            time += stepMs
-        }
-        return if (frames.isEmpty()) null else GifFrames(frames, delays)
-    }
-
-    private fun writeBytes(target: File, bytes: ByteArray): Boolean {
-        target.parentFile?.mkdirs()
-        val temp = File(target.parentFile, "${target.name}.tmp")
-        return try {
-            temp.writeBytes(bytes)
-            if (target.exists()) target.delete()
-            if (!temp.renameTo(target)) {
-                temp.copyTo(target, overwrite = true)
-                temp.delete()
-            }
-            target.isFile && target.length() > 0L
-        } catch (e: Exception) {
-            temp.delete()
-            false
-        }
-    }
-
-    private fun isApng(file: File): Boolean {
-        val head = readHead(file, 64 * 1024)
-        val actl = indexOf(head, "acTL".toByteArray(Charsets.US_ASCII))
-        if (actl < 0) return false
-        val idat = indexOf(head, "IDAT".toByteArray(Charsets.US_ASCII))
-        return idat < 0 || actl < idat
-    }
-
-    private fun isAnimatedWebp(file: File): Boolean {
-        val head = readHead(file, 64 * 1024)
-        if (head.size < 12) return false
-        if (!startsWith(head, 0, "RIFF") || !startsWith(head, 8, "WEBP")) return false
-
-        var offset = 12
-        while (offset + 8 <= head.size) {
-            val id = String(head, offset, 4, Charsets.US_ASCII)
-            val size = readLe32(head, offset + 4).toLong() and 0xFFFFFFFFL
-            if (id == "VP8X" && offset + 9 <= head.size) {
-                val flags = head[offset + 8].toInt() and 0xFF
-                if (flags and 0x02 != 0) return true
-            }
-            if (id == "ANIM" || id == "ANMF") return true
-
-            val advance = 8L + size + (size and 1L)
-            val next = offset + advance
-            if (next <= offset || next > Int.MAX_VALUE) return false
-            offset = next.toInt()
-        }
-        return false
-    }
-
-    private fun readHead(file: File, limit: Int): ByteArray {
-        return try {
-            FileInputStream(file).use { input ->
-                val buffer = ByteArray(limit)
-                var total = 0
-                while (total < limit) {
-                    val read = input.read(buffer, total, limit - total)
-                    if (read < 0) break
-                    total += read
-                }
-                buffer.copyOf(total)
-            }
-        } catch (e: Exception) {
-            ByteArray(0)
-        }
-    }
-
-    private fun indexOf(data: ByteArray, needle: ByteArray, from: Int = 0): Int {
-        if (needle.isEmpty() || data.size < needle.size) return -1
-        val last = data.size - needle.size
-        for (i in from..last) {
-            var match = true
-            for (j in needle.indices) {
-                if (data[i + j] != needle[j]) {
-                    match = false
-                    break
-                }
-            }
-            if (match) return i
-        }
-        return -1
-    }
-
-    private fun startsWith(data: ByteArray, offset: Int, text: String): Boolean {
-        val bytes = text.toByteArray(Charsets.US_ASCII)
-        if (offset + bytes.size > data.size) return false
-        for (i in bytes.indices) {
-            if (data[offset + i] != bytes[i]) return false
-        }
-        return true
-    }
-
-    private fun readLe32(data: ByteArray, offset: Int): Int {
-        if (offset + 4 > data.size) return 0
-        return (data[offset].toInt() and 0xFF) or
-            ((data[offset + 1].toInt() and 0xFF) shl 8) or
-            ((data[offset + 2].toInt() and 0xFF) shl 16) or
-            ((data[offset + 3].toInt() and 0xFF) shl 24)
-    }
-
     companion object {
         private const val THUMB_MAX_PX = 320
-        private const val ANIM_MAX_PX = 240
-        private const val ANIM_MAX_FRAMES = 40
-        private const val ANIM_FRAME_INTERVAL_MS = 80
-        private const val SHARE_MAX_PX = 1024
         private const val WEBP_QUALITY = 82
         private const val MEMORY_CACHE_BYTES = 24 * 1024 * 1024
     }

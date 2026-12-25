@@ -14,15 +14,15 @@ import person.lancelotgaronne.gstickers.R
 sealed interface ShareResult {
     data object Success : ShareResult
     data object FileMissing : ShareResult
-    data object Unsupported : ShareResult
     data object Failed : ShareResult
     data object NoTarget : ShareResult
 }
 
 /**
- * 系统分享。微信 / QQ 只识别 GIF 表情，因此统一以 image/gif 输出：
- * GIF 原文件直达，静态图先由 [StickerCaches.prepareShareFile] 转成单帧 GIF；
- * 动画 WebP / APNG 暂不支持。
+ * 系统分享。微信 / QQ 只识别 GIF 表情：
+ * - GIF 原文件直达；
+ * - 非 GIF 原始文件通过 [StickerCaches.prepareShareFile] 复制一份扩展名为 `.gif`
+ *   的副本（文件内容不变），以 `image/gif` 发送；原文件仍保留原格式。
  *
  * 悬浮窗可指定目标应用：使用 ACTION_SEND + setPackage 定向到微信/QQ/TIM
  * 的图片分享入口，这正是系统分享选择器调用的同一接口；若目标未安装或
@@ -40,7 +40,6 @@ object StickerSharing {
         val file = when (val prepared = app.caches.prepareShareFile(packId, sticker)) {
             is ShareFileResult.Ready -> prepared.file
             ShareFileResult.Missing -> return ShareResult.FileMissing
-            ShareFileResult.UnsupportedAnimation -> return ShareResult.Unsupported
             ShareFileResult.Failed -> return ShareResult.Failed
         }
 
@@ -54,7 +53,11 @@ object StickerSharing {
                 val send = Intent(Intent.ACTION_SEND).apply {
                     type = "image/gif"
                     putExtra(Intent.EXTRA_STREAM, uri)
-                    clipData = ClipData.newUri(context.contentResolver, sticker.name, uri)
+                    clipData = ClipData.newUri(
+                        context.contentResolver,
+                        gifLabel(sticker.name),
+                        uri,
+                    )
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
 
@@ -100,6 +103,13 @@ object StickerSharing {
                 ShareResult.Failed
             }
         }
+    }
+
+    /** 分享时使用的显示名：非 GIF 名称的扩展名统一显示为 .gif。 */
+    private fun gifLabel(name: String): String {
+        if (name.endsWith(".gif", ignoreCase = true)) return name
+        val base = name.substringBeforeLast('.', name)
+        return "$base.gif"
     }
 
     private fun isInstalled(context: Context, packageName: String): Boolean =

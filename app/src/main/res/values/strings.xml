@@ -95,7 +95,6 @@
     <string name="message_saved">已保存</string>
     <string name="message_batch_sorted">已按选择顺序排列并保存</string>
     <string name="message_batch_renamed">已修改 %1$d 个表情的名称</string>
-    <string name="message_share_unsupported">暂不支持该动画格式</string>
     <string name="error_generic">操作失败：%1$s</string>
     <string name="share_chooser">分享表情</string>
 

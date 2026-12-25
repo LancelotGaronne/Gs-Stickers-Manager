@@ -120,12 +120,6 @@ fun StickerPreviewDialog(
                                         Toast.LENGTH_SHORT,
                                     ).show()
 
-                                    ShareResult.Unsupported -> Toast.makeText(
-                                        context,
-                                        R.string.message_share_unsupported,
-                                        Toast.LENGTH_SHORT,
-                                    ).show()
-
                                     ShareResult.FileMissing,
                                     ShareResult.Failed,
                                     -> Toast.makeText(
