@@ -1,6 +1,7 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.oss.licenses)
 }
 
 val keystorePath = System.getenv("KEYSTORE_PATH")
@@ -16,8 +17,8 @@ android {
         applicationId = "person.lancelotgaronne.gstickers"
         minSdk = 28
         targetSdk = 37
-        versionCode = 6
-        versionName = "0.0.5.2"
+        versionCode = 7
+        versionName = "0.0.6"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -88,6 +89,8 @@ dependencies {
 
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.reorderable)
+    implementation(libs.imagekodec)
+    implementation(libs.oss.licenses)
 
     testImplementation(libs.junit)
     testImplementation(libs.org.json)
