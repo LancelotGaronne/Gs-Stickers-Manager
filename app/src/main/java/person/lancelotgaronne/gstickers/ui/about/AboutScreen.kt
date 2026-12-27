@@ -27,7 +27,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Remove
@@ -71,6 +73,7 @@ import person.lancelotgaronne.gstickers.data.OverlayShareTarget
 import person.lancelotgaronne.gstickers.data.OverlaySettings
 import person.lancelotgaronne.gstickers.ui.common.ColorPickerDialog
 import person.lancelotgaronne.gstickers.ui.common.LetterAvatar
+import person.lancelotgaronne.gstickers.ui.licenses.ReferencesActivity
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -123,7 +126,7 @@ fun AboutScreen(app: GStickersApp, modifier: Modifier = Modifier) {
             modifier = Modifier.widthIn(max = 420.dp),
         )
 
-        // 2. 关于（三个入口样式与功能保持不变）
+        // 2. 关于
         Spacer(Modifier.height(24.dp))
         SectionHeader(stringResource(R.string.settings_about))
         Surface(
@@ -165,6 +168,22 @@ fun AboutScreen(app: GStickersApp, modifier: Modifier = Modifier) {
                                 Toast.LENGTH_LONG,
                             ).show()
                         }
+                    },
+                )
+                HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                AboutRow(
+                    icon = { Icon(Icons.AutoMirrored.Filled.LibraryBooks, contentDescription = null) },
+                    text = stringResource(R.string.about_references),
+                    subtitle = stringResource(R.string.about_references_summary),
+                    trailingIcon = {
+                        Icon(
+                            imageVector = Icons.Filled.ChevronRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    },
+                    onClick = {
+                        context.startActivity(Intent(context, ReferencesActivity::class.java))
                     },
                 )
             }
@@ -633,7 +652,9 @@ private fun colorOf(field: ColorField, settings: OverlaySettings): Int = when (f
 private fun AboutRow(
     icon: @Composable () -> Unit,
     text: String,
+    subtitle: String? = null,
     onClick: (() -> Unit)? = null,
+    trailingIcon: @Composable (() -> Unit)? = null,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -646,6 +667,19 @@ private fun AboutRow(
     ) {
         icon()
         Spacer(Modifier.width(16.dp))
-        Text(text = text, style = MaterialTheme.typography.bodyLarge)
+        Column(Modifier.weight(1f)) {
+            Text(text = text, style = MaterialTheme.typography.bodyLarge)
+            if (subtitle != null) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        if (trailingIcon != null) {
+            Spacer(Modifier.width(8.dp))
+            trailingIcon()
+        }
     }
 }

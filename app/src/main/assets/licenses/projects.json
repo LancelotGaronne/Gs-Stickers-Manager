@@ -1,0 +1,28 @@
+{
+  "projects": [
+    {
+      "id": "imagekodec",
+      "name": "ImageKodec",
+      "author": "yuroyami",
+      "url": "https://github.com/yuroyami/ImageKodec",
+      "licenseName": "Apache-2.0",
+      "favicon": "github",
+      "documents": [
+        { "title": "LICENSE", "asset": "licenses/imagekodec/LICENSE" },
+        { "title": "NOTICE", "asset": "licenses/imagekodec/NOTICE" }
+      ]
+    },
+    {
+      "id": "archivekodec",
+      "name": "ArchiveKodec",
+      "author": "yuroyami",
+      "url": "https://github.com/yuroyami/ArchiveKodec",
+      "licenseName": "Apache-2.0",
+      "favicon": "github",
+      "documents": [
+        { "title": "LICENSE", "asset": "licenses/archivekodec/LICENSE" },
+        { "title": "NOTICE", "asset": "licenses/archivekodec/NOTICE" }
+      ]
+    }
+  ]
+}

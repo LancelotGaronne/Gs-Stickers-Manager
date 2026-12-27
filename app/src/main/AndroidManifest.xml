@@ -44,6 +44,18 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".ui.licenses.ReferencesActivity"
+            android:exported="false"
+            android:label="@string/references_title"
+            android:theme="@style/Theme.GStickers" />
+
+        <activity
+            android:name=".ui.licenses.LicenseDetailActivity"
+            android:exported="false"
+            android:label="@string/references_license_title"
+            android:theme="@style/Theme.GStickers" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

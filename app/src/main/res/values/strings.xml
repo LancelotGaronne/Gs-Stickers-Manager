@@ -108,7 +108,24 @@
     <string name="about_version">版本 %1$s</string>
     <string name="about_license">开源许可：GPL-3.0</string>
     <string name="about_repo">GitHub 仓库</string>
+    <string name="about_references">引用</string>
+    <string name="about_references_summary">本程序所使用开源内容</string>
     <string name="about_placeholder">软件详情与设置项将在后续版本补充。</string>
+
+    <!-- 开源许可 -->
+    <string name="references_title">引入</string>
+    <string name="references_thanks">小G贴贴的开发过程中参考或使用了以下项目的部分或全部内容，在此向这些项目的作者致以诚挚的谢意，感谢他们的无私奉献！(^^ゞ</string>
+    <string name="references_empty">暂未配置开源项目</string>
+    <string name="references_author">作者：%1$s</string>
+    <string name="references_view_license">点击查看开源信息</string>
+    <string name="references_open_link">打开项目主页</string>
+    <string name="references_open_failed">无法打开链接</string>
+    <string name="references_view_all">查看全部第三方组件许可</string>
+    <string name="references_all_licenses_title">第三方组件许可</string>
+    <string name="references_license_title">开源许可</string>
+    <string name="references_license_name">许可：%1$s</string>
+    <string name="references_not_found">未找到该开源项目</string>
+    <string name="references_document_missing">无法读取该许可文件</string>
 
     <!-- 悬浮窗 -->
     <string name="overlay_tile_label">小G贴贴</string>
