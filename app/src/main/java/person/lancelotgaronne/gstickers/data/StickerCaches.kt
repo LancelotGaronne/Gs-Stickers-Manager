@@ -3,15 +3,18 @@ package person.lancelotgaronne.gstickers.data
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.os.Build
+import android.util.Log
 import android.util.LruCache
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -35,41 +38,43 @@ sealed interface ShareFileResult {
 /**
  * 缓存管理。
  *
- * - 预览缓存：webp（最长边 320px，质量 82），仅用于列表 / 悬浮窗缩略图；
- * - 分享缓存：`cache/temp/share/v2/<hash>.gif`，内容是非 GIF 原始文件的完整拷贝，
- *   仅扩展名改为 `.gif` 供 QQ / TIM / 微信识别；原始文件保持原格式不变；
- * - GIF 表情分享时直接发送原文件，不经过任何缓存。
+ * 所有缓存放在一个可整体失效的代际根目录下：
+ * - 预览：`sticker-v2/thumb/<hash>.webp`（最长边 320px、质量 82），仅用于列表/悬浮窗；
+ * - 分享：`sticker-v2/share/<hash>.gif`，非 GIF 原图经 ImageKodec 转成真正 GIF 后的缓存；
+ * - 真实 GIF 原文件直接发送，不生成分享缓存。
  *
- * 缓存放在 cache/temp 下，系统清理后下次访问会自动重建。
+ * 启动时清理其他 `sticker-v*` 代际目录；旧版的 temp/thumb、temp/share、temp/anim
+ * 仅做临时兼容清理，后续版本可以删除该段代码。
  */
 class StickerCaches(
     private val context: Context,
     private val scope: CoroutineScope,
 ) : StickerCacheInvalidator {
 
-    private val staticDir = File(context.cacheDir, "temp/thumb/v1").apply { mkdirs() }
-    private val shareDir = File(context.cacheDir, "temp/share/v2").apply { mkdirs() }
+    private val tempDir = File(context.cacheDir, "temp")
+    private val cacheRoot = File(tempDir, CACHE_GENERATION)
+    private val staticDir = File(cacheRoot, "thumb").apply { mkdirs() }
+    private val shareDir = File(cacheRoot, "share").apply { mkdirs() }
 
     private val memoryCache = object : LruCache<String, Bitmap>(MEMORY_CACHE_BYTES) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
     }
     private val decodeGate = Semaphore(2)
+    private val shareGate = Semaphore(1)
+    private val hashLocks = Array(HASH_LOCK_COUNT) { Mutex() }
 
     private val _progress = MutableStateFlow(CacheProgress())
     val progress: StateFlow<CacheProgress> = _progress.asStateFlow()
 
-    init {
-        // 清理已废弃的动画预览缓存与旧版转码分享缓存，避免占用空间或被误用。
-        File(context.cacheDir, "temp/anim").deleteRecursively()
-        File(context.cacheDir, "temp/share/v1").deleteRecursively()
-    }
+    /** 启动清理任务；测试可 join 等待完成。 */
+    internal val cleanupJob: Job = scope.launch(Dispatchers.IO) { cleanupOldCaches() }
 
     fun sourceFile(packId: String, sticker: Sticker): File =
         File(context.filesDir, "packs/$packId/${sticker.hash}.${sticker.ext}")
 
     fun staticFile(hash: String): File = File(staticDir, "$hash.webp")
 
-    /** 非 GIF 表情分享用副本：内容为原文件字节，仅扩展名改为 .gif。 */
+    /** 非 GIF 表情转换后的真实 GIF 分享缓存。 */
     fun shareGifFile(hash: String): File = File(shareDir, "$hash.gif")
 
     /**
@@ -79,24 +84,31 @@ class StickerCaches(
     suspend fun staticBitmap(
         packId: String,
         sticker: Sticker,
-        maxPx: Int = THUMB_MAX_PX,
+        maxPx: Int = StickerImageCodec.THUMB_MAX_PX,
     ): Bitmap? = withContext(Dispatchers.IO) {
         memoryCache.get(sticker.hash)?.let { return@withContext it }
 
-        decodeGate.withPermit {
-            memoryCache.get(sticker.hash)?.let { return@withPermit it }
+        val target = staticFile(sticker.hash)
+        decodeCachedStatic(target, maxPx)?.let {
+            memoryCache.put(sticker.hash, it)
+            return@withContext it
+        }
 
-            val target = staticFile(sticker.hash)
-            val bitmap = if (target.isFile && target.length() > 0L) {
-                decodeSampled(target, maxPx) ?: generateStatic(packId, sticker, target, maxPx)
-            } else {
-                generateStatic(packId, sticker, target, maxPx)
+        lockFor(sticker.hash).withLock {
+            memoryCache.get(sticker.hash)?.let { return@withLock it }
+            decodeCachedStatic(target, maxPx)?.let {
+                memoryCache.put(sticker.hash, it)
+                return@withLock it
             }
-            bitmap?.also { memoryCache.put(sticker.hash, it) }
+            decodeGate.withPermit {
+                val generated = generateStatic(packId, sticker, target, maxPx)
+                if (generated != null) memoryCache.put(sticker.hash, generated)
+                generated
+            }
         }
     }
 
-    /** 启动或导入后预生成静图缓存；串行执行，避免抢占解码资源。 */
+    /** 启动时补齐预览缓存；非 GIF 分享缓存随后在后台补齐，分享时仍会按需兜底。 */
     suspend fun warmUp(packs: List<StickerPack>) {
         val items = packs.flatMap { pack -> pack.stickers.map { pack.id to it } }
         if (items.isEmpty()) {
@@ -108,70 +120,95 @@ class StickerCaches(
             staticBitmap(packId, sticker)
             _progress.value = CacheProgress(items.size, index + 1)
         }
+        scope.launch {
+            items.forEach { (packId, sticker) ->
+                if (!sticker.ext.equals("gif", ignoreCase = true)) {
+                    prepareShareFile(packId, sticker)
+                }
+            }
+        }
     }
 
     override fun onStickersAdded(packId: String, stickers: Collection<Sticker>) {
         scope.launch {
+            // 先保证界面预览可用，再生成可能较慢的分享 GIF 缓存。
             stickers.forEach { sticker -> staticBitmap(packId, sticker) }
+            stickers.forEach { sticker ->
+                if (!sticker.ext.equals("gif", ignoreCase = true)) {
+                    prepareShareFile(packId, sticker)
+                }
+            }
         }
     }
 
     override fun onStickersRemoved(hashes: Collection<String>) {
         scope.launch(Dispatchers.IO) {
             hashes.forEach { hash ->
-                memoryCache.remove(hash)
-                staticFile(hash).delete()
-                shareGifFile(hash).delete()
+                lockFor(hash).withLock {
+                    memoryCache.remove(hash)
+                    staticFile(hash).delete()
+                    shareGifFile(hash).delete()
+                }
             }
         }
     }
 
     /**
      * 准备用于系统分享的文件：
-     * - GIF 原文件直接返回；
-     * - 非 GIF 返回扩展名为 `.gif` 的原文件副本（字节内容不变）。
+     * - 真实 GIF 原文件直接返回；
+     * - 非 GIF 返回 ImageKodec 转成的真实 GIF 缓存；
+     * - 缓存缺失时生成一次，之后复用。
      */
     suspend fun prepareShareFile(packId: String, sticker: Sticker): ShareFileResult =
         withContext(Dispatchers.IO) {
             val source = sourceFile(packId, sticker)
             if (!source.isFile) return@withContext ShareFileResult.Missing
-            if (sticker.ext.equals("gif", ignoreCase = true)) {
+            if (StickerImageCodec.isGifFile(source)) {
                 return@withContext ShareFileResult.Ready(source)
             }
 
             val target = shareGifFile(sticker.hash)
-            if (target.isFile && target.length() > 0L && target.length() == source.length()) {
-                return@withContext ShareFileResult.Ready(target)
-            }
+            if (isValidGifCache(target)) return@withContext ShareFileResult.Ready(target)
 
-            if (copyAsGif(source, target)) ShareFileResult.Ready(target) else ShareFileResult.Failed
+            lockFor(sticker.hash).withLock {
+                if (!source.isFile) return@withLock ShareFileResult.Missing
+                if (StickerImageCodec.isGifFile(source)) {
+                    return@withLock ShareFileResult.Ready(source)
+                }
+                if (isValidGifCache(target)) return@withLock ShareFileResult.Ready(target)
+
+                val bytes = shareGate.withPermit {
+                    StickerImageCodec.convertToGif(source)
+                } ?: return@withLock ShareFileResult.Failed
+
+                if (writeAtomically(target, bytes) && isValidGifCache(target)) {
+                    ShareFileResult.Ready(target)
+                } else {
+                    ShareFileResult.Failed
+                }
+            }
         }
 
     // ---- 内部实现 ----
 
-    private fun copyAsGif(source: File, target: File): Boolean {
-        target.parentFile?.mkdirs()
-        val temp = File(target.parentFile, "${target.name}.tmp")
-        return try {
-            temp.delete()
-            source.inputStream().use { input ->
-                FileOutputStream(temp).use { output -> input.copyTo(output) }
+    private fun cleanupOldCaches() {
+        runCatching {
+            // 清理其他代际目录；以后升级缓存结构只需改 CACHE_GENERATION。
+            tempDir.listFiles()?.forEach { child ->
+                if (child.isDirectory &&
+                    child.name.startsWith(CACHE_PREFIX) &&
+                    child.name != CACHE_GENERATION
+                ) {
+                    child.deleteRecursively()
+                }
             }
-            if (temp.length() <= 0L) {
-                temp.delete()
-                return false
-            }
-            if (target.exists()) target.delete()
-            if (!temp.renameTo(target)) {
-                temp.copyTo(target, overwrite = true)
-                temp.delete()
-            }
-            target.isFile && target.length() == source.length()
-        } catch (e: Exception) {
-            temp.delete()
-            false
-        }
+            // 临时兼容清理：0.0.5.2 及更早版本的缓存目录，后续版本可移除。
+            LEGACY_CACHE_DIRS.forEach { File(tempDir, it).deleteRecursively() }
+        }.onFailure { Log.w(TAG, "清理旧缓存失败", it) }
     }
+
+    private fun lockFor(hash: String): Mutex =
+        hashLocks[(hash.hashCode() and Int.MAX_VALUE) % hashLocks.size]
 
     private fun generateStatic(
         packId: String,
@@ -181,10 +218,41 @@ class StickerCaches(
     ): Bitmap? {
         val source = sourceFile(packId, sticker)
         if (!source.isFile) return null
+        val bytes = StickerImageCodec.generatePreview(source) ?: return null
+        writeAtomically(target, bytes)
+        val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+        return scaleDown(decoded, maxPx)
+    }
 
-        val bitmap = decodeSampled(source, maxPx) ?: return null
-        saveWebp(bitmap, target)
-        return bitmap
+    private fun decodeCachedStatic(file: File, maxPx: Int): Bitmap? {
+        if (!StickerImageCodec.isWebpFile(file)) return null
+        return decodeSampled(file, maxPx)
+    }
+
+    private fun isValidGifCache(file: File): Boolean =
+        file.isFile && file.length() > 6L && StickerImageCodec.isGifFile(file)
+
+    private fun writeAtomically(target: File, bytes: ByteArray): Boolean {
+        target.parentFile?.mkdirs()
+        val temp = File(target.parentFile, "${target.name}.tmp")
+        return try {
+            temp.delete()
+            FileOutputStream(temp).use { output -> output.write(bytes) }
+            if (temp.length() <= 0L) {
+                temp.delete()
+                return false
+            }
+            if (target.exists()) target.delete()
+            if (!temp.renameTo(target)) {
+                temp.copyTo(target, overwrite = true)
+                temp.delete()
+            }
+            target.isFile && target.length() == bytes.size.toLong()
+        } catch (e: Exception) {
+            temp.delete()
+            Log.w(TAG, "写入缓存失败：${target.name}", e)
+            false
+        }
     }
 
     private fun decodeSampled(file: File, maxPx: Int): Bitmap? {
@@ -202,43 +270,28 @@ class StickerCaches(
             inPreferredConfig = Bitmap.Config.ARGB_8888
         }
         val decoded = BitmapFactory.decodeFile(file.absolutePath, options) ?: return null
+        return scaleDown(decoded, maxPx)
+    }
 
-        val longest = max(decoded.width, decoded.height)
-        if (longest <= maxPx) return decoded
-
+    private fun scaleDown(bitmap: Bitmap, maxPx: Int): Bitmap {
+        val longest = max(bitmap.width, bitmap.height)
+        if (longest <= maxPx) return bitmap
         val scale = maxPx.toFloat() / longest
-        val scaledWidth = (decoded.width * scale).toInt().coerceAtLeast(1)
-        val scaledHeight = (decoded.height * scale).toInt().coerceAtLeast(1)
-        val scaled = Bitmap.createScaledBitmap(decoded, scaledWidth, scaledHeight, true)
-        if (scaled !== decoded) decoded.recycle()
+        val scaledWidth = (bitmap.width * scale).toInt().coerceAtLeast(1)
+        val scaledHeight = (bitmap.height * scale).toInt().coerceAtLeast(1)
+        val scaled = Bitmap.createScaledBitmap(bitmap, scaledWidth, scaledHeight, true)
+        if (scaled !== bitmap) bitmap.recycle()
         return scaled
     }
 
-    private fun saveWebp(bitmap: Bitmap, target: File) {
-        val temp = File(target.parentFile, "${target.name}.tmp")
-        try {
-            target.parentFile?.mkdirs()
-            FileOutputStream(temp).use { output ->
-                val format = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    Bitmap.CompressFormat.WEBP_LOSSY
-                } else {
-                    Bitmap.CompressFormat.WEBP
-                }
-                bitmap.compress(format, WEBP_QUALITY, output)
-            }
-            if (target.exists()) target.delete()
-            if (!temp.renameTo(target)) {
-                temp.copyTo(target, overwrite = true)
-                temp.delete()
-            }
-        } catch (e: Exception) {
-            temp.delete()
-        }
-    }
-
     companion object {
-        private const val THUMB_MAX_PX = 320
-        private const val WEBP_QUALITY = 82
+        private const val TAG = "StickerCaches"
+        private const val CACHE_PREFIX = "sticker-v"
+        private const val CACHE_GENERATION = "sticker-v2"
+        private const val HASH_LOCK_COUNT = 32
         private const val MEMORY_CACHE_BYTES = 24 * 1024 * 1024
+
+        /** 旧版目录，保留一两个版本后可从代码中删除。 */
+        private val LEGACY_CACHE_DIRS = listOf("thumb", "share", "anim")
     }
 }

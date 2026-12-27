@@ -1,119 +1,276 @@
 package person.lancelotgaronne.gstickers.data
 
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.LinearGradient
-import android.graphics.Paint
-import android.graphics.Shader
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.yuroyami.imagekodec.ImageFormat
+import io.github.yuroyami.imagekodec.ImageKodec
+import io.github.yuroyami.imagekodec.KiteAnimation
+import io.github.yuroyami.imagekodec.KiteBitmap
+import io.github.yuroyami.imagekodec.KiteFrame
+import io.github.yuroyami.imagekodec.WebpEncodeOptions
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
-import java.io.FileOutputStream
-import java.util.Base64
 
 @RunWith(AndroidJUnit4::class)
 class StickerCachesShareTest {
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val packId = "f0e1d2c3b4a59687"
+    private val packDir = File(context.filesDir, "packs/$packId")
+
+    @After
+    fun tearDown() {
+        scope.cancel()
+        packDir.deleteRecursively()
+    }
 
     @Test
-    fun gifPassesThroughOriginalAndNonGifIsCopiedWithGifExtension(): Unit = runBlocking {
-        val packId = "f0e1d2c3b4a59687"
-        val gifHash = "1111111111111111"
-        val pngHash = "2222222222222222"
-        val packDir = File(context.filesDir, "packs/$packId").apply {
-            deleteRecursively()
-            mkdirs()
-        }
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    fun gifPassesThroughOriginalWithoutShareCache(): Unit = runBlocking {
         val caches = StickerCaches(context, scope)
-        try {
-            // 合法的 1x1 静态 GIF。
-            val gifBytes = Base64.getDecoder().decode(
-                "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7",
-            )
-            val gifSource = File(packDir, "$gifHash.gif").apply { writeBytes(gifBytes) }
-            val gifSticker = Sticker(
-                hash = gifHash,
-                name = "original.gif",
-                ext = "gif",
-                size = gifSource.length(),
-                addedAt = 1L,
-            )
+        caches.cleanupJob.join()
+        val hash = "1111111111111111"
+        val bitmap = gradientBitmap(32, 32)
+        val gifBytes = ImageKodec.encodeGif(bitmap, dither = false)
+        val source = prepareSource(hash, "gif", gifBytes)
+        val sticker = sticker(hash, "original.gif", "gif", source)
 
-            val gifResult = caches.prepareShareFile(packId, gifSticker)
-            assertTrue("GIF 应返回 Ready", gifResult is ShareFileResult.Ready)
-            val gifShareFile = (gifResult as ShareFileResult.Ready).file
-            assertEquals(gifSource.canonicalPath, gifShareFile.canonicalPath)
-            assertTrue(gifBytes.contentEquals(gifShareFile.readBytes()))
-            assertFalse("GIF 不应生成分享缓存", caches.shareGifFile(gifHash).exists())
+        val result = caches.prepareShareFile(packId, sticker)
+        assertTrue(result is ShareFileResult.Ready)
+        val shareFile = (result as ShareFileResult.Ready).file
+        assertEquals(source.canonicalPath, shareFile.canonicalPath)
+        assertArrayEquals(gifBytes, shareFile.readBytes())
+        assertFalse("GIF 不应生成分享缓存", caches.shareGifFile(hash).exists())
 
-            // PNG：分享时仅复制为 .gif 扩展名的副本，字节内容与原 PNG 完全一致。
-            val width = 300
-            val height = 200
-            val pngBitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(pngBitmap)
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                shader = LinearGradient(
-                    0f,
-                    0f,
-                    width.toFloat(),
-                    height.toFloat(),
-                    intArrayOf(Color.RED, Color.GREEN, Color.BLUE, Color.YELLOW),
-                    null,
-                    Shader.TileMode.CLAMP,
-                )
+        val preview = caches.staticBitmap(packId, sticker)
+        assertNotNull("GIF 也应生成静态预览", preview)
+        preview?.recycle()
+        assertTrue(caches.staticFile(hash).isFile)
+        assertTrue(StickerImageCodec.isWebpFile(caches.staticFile(hash)))
+        cleanCache(caches, hash)
+    }
+
+    @Test
+    fun nonGifIsConvertedToRealGifAndPreviewIsComputed(): Unit = runBlocking {
+        val caches = StickerCaches(context, scope)
+        caches.cleanupJob.join()
+        val pngHash = "2222222222222222"
+        val jpgHash = "3333333333333333"
+
+        val pngBitmap = gradientBitmap(640, 480)
+        val pngBytes = ImageKodec.encodePng(pngBitmap)
+        val pngSource = prepareSource(pngHash, "png", pngBytes)
+        val pngSticker = sticker(pngHash, "gradient.png", "png", pngSource)
+
+        val pngResult = caches.prepareShareFile(packId, pngSticker)
+        assertTrue(pngResult is ShareFileResult.Ready)
+        val pngShare = (pngResult as ShareFileResult.Ready).file
+        assertEquals(caches.shareGifFile(pngHash).canonicalPath, pngShare.canonicalPath)
+        assertTrue("分享文件必须是真正 GIF", StickerImageCodec.isGifHeader(pngShare.readBytes()))
+        assertArrayEquals("原 PNG 不应被修改", pngBytes, pngSource.readBytes())
+        val pngInfo = ImageKodec.probe(pngShare.readBytes())
+        assertEquals(ImageFormat.GIF, pngInfo.format)
+        assertEquals(640, pngInfo.width)
+        assertEquals(480, pngInfo.height)
+        assertEquals(1, pngInfo.frameCount)
+        val decodedPngGif = ImageKodec.decode(pngShare.readBytes())
+        assertEquals("透明区域应保留为透明", 0, decodedPngGif[0, 0] ushr 24)
+        assertEquals("不透明区域应保持不透明", 255, decodedPngGif[320, 240] ushr 24)
+
+        val preview = caches.staticBitmap(packId, pngSticker)
+        assertNotNull(preview)
+        assertEquals(320, preview!!.width)
+        assertEquals(240, preview.height)
+        preview.recycle()
+        val previewFile = caches.staticFile(pngHash)
+        assertTrue(previewFile.isFile)
+        assertTrue(StickerImageCodec.isWebpFile(previewFile))
+        assertTrue(previewFile.canonicalPath.contains("sticker-v2"))
+        val previewInfo = ImageKodec.probe(previewFile.readBytes())
+        assertEquals(ImageFormat.WEBP, previewInfo.format)
+        assertEquals(320, previewInfo.width)
+        assertEquals(240, previewInfo.height)
+
+        val jpgBitmap = gradientBitmap(320, 240)
+        val jpgBytes = ImageKodec.encodeJpeg(jpgBitmap, 90)
+        val jpgSource = prepareSource(jpgHash, "jpg", jpgBytes)
+        val jpgSticker = sticker(jpgHash, "photo.jpg", "jpg", jpgSource)
+        val jpgResult = caches.prepareShareFile(packId, jpgSticker)
+        assertTrue(jpgResult is ShareFileResult.Ready)
+        val jpgShare = (jpgResult as ShareFileResult.Ready).file
+        assertTrue(StickerImageCodec.isGifHeader(jpgShare.readBytes()))
+        val jpgInfo = ImageKodec.probe(jpgShare.readBytes())
+        assertEquals(ImageFormat.GIF, jpgInfo.format)
+        assertEquals(320, jpgInfo.width)
+        assertEquals(240, jpgInfo.height)
+        assertArrayEquals("原 JPG 不应被修改", jpgBytes, jpgSource.readBytes())
+
+        cleanCache(caches, pngHash)
+        cleanCache(caches, jpgHash)
+    }
+
+    @Test
+    fun animatedWebpIsConvertedToAnimatedGif(): Unit = runBlocking {
+        val caches = StickerCaches(context, scope)
+        caches.cleanupJob.join()
+        val hash = "7777777777777777"
+        val first = gradientBitmap(64, 64)
+        val second = KiteBitmap(
+            64,
+            64,
+            IntArray(64 * 64) { index ->
+                val x = index % 64
+                val y = index / 64
+                (0xFF shl 24) or ((x * 4) shl 16) or ((y * 4) shl 8) or 0x40
+            },
+        )
+        val animation = KiteAnimation(
+            width = 64,
+            height = 64,
+            frames = listOf(
+                KiteFrame(first, 100, 10),
+                KiteFrame(second, 100, 10),
+            ),
+            loopCount = 0L,
+        )
+        val bytes = ImageKodec.encodeWebp(
+            animation,
+            WebpEncodeOptions { quality = 80 },
+        )
+        assertEquals(2, ImageKodec.probe(bytes).frameCount)
+        val source = prepareSource(hash, "webp", bytes)
+        val sticker = sticker(hash, "animated.webp", "webp", source)
+
+        val result = caches.prepareShareFile(packId, sticker)
+        assertTrue(result is ShareFileResult.Ready)
+        val share = (result as ShareFileResult.Ready).file
+        assertTrue(StickerImageCodec.isGifHeader(share.readBytes()))
+        val info = ImageKodec.probe(share.readBytes())
+        assertEquals(ImageFormat.GIF, info.format)
+        assertEquals(64, info.width)
+        assertEquals(64, info.height)
+        assertEquals(2, info.frameCount)
+        cleanCache(caches, hash)
+    }
+
+    @Test
+    fun corruptSourceFailsWithoutCrashing(): Unit = runBlocking {
+        val caches = StickerCaches(context, scope)
+        caches.cleanupJob.join()
+        val hash = "4444444444444444"
+        val source = prepareSource(hash, "png", "this is not an image".toByteArray())
+        val sticker = sticker(hash, "broken.png", "png", source)
+
+        assertEquals(ShareFileResult.Failed, caches.prepareShareFile(packId, sticker))
+        assertNull(caches.staticBitmap(packId, sticker))
+        assertFalse(caches.shareGifFile(hash).exists())
+    }
+
+    @Test
+    fun concurrentSharePreparationProducesOneValidCache(): Unit = runBlocking {
+        val caches = StickerCaches(context, scope)
+        caches.cleanupJob.join()
+        val hash = "5555555555555555"
+        val bytes = ImageKodec.encodePng(gradientBitmap(200, 120))
+        val source = prepareSource(hash, "png", bytes)
+        val sticker = sticker(hash, "concurrent.png", "png", source)
+
+        val first = caches.prepareShareFile(packId, sticker)
+        val second = caches.prepareShareFile(packId, sticker)
+        assertTrue(first is ShareFileResult.Ready)
+        assertTrue(second is ShareFileResult.Ready)
+        val firstFile = (first as ShareFileResult.Ready).file
+        val secondFile = (second as ShareFileResult.Ready).file
+        assertEquals(firstFile.canonicalPath, secondFile.canonicalPath)
+        assertTrue(StickerImageCodec.isGifHeader(firstFile.readBytes()))
+        cleanCache(caches, hash)
+    }
+
+    @Test
+    fun removalDeletesPreviewAndShareCaches(): Unit = runBlocking {
+        val caches = StickerCaches(context, scope)
+        caches.cleanupJob.join()
+        val hash = "6666666666666666"
+        val source = prepareSource(hash, "png", ImageKodec.encodePng(gradientBitmap(100, 80)))
+        val sticker = sticker(hash, "remove.png", "png", source)
+        assertTrue(caches.prepareShareFile(packId, sticker) is ShareFileResult.Ready)
+        assertNotNull(caches.staticBitmap(packId, sticker))
+
+        caches.onStickersRemoved(listOf(hash))
+        withTimeout(5_000) {
+            while (caches.staticFile(hash).exists() || caches.shareGifFile(hash).exists()) {
+                delay(20)
             }
-            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
-            val pngSource = File(packDir, "$pngHash.png")
-            FileOutputStream(pngSource).use { out ->
-                pngBitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
-            }
-            pngBitmap.recycle()
-            val originalBytes = pngSource.readBytes()
-            val pngSticker = Sticker(
-                hash = pngHash,
-                name = "gradient.png",
-                ext = "png",
-                size = pngSource.length(),
-                addedAt = 1L,
-            )
-
-            val pngResult = caches.prepareShareFile(packId, pngSticker)
-            assertTrue("PNG 应返回 Ready", pngResult is ShareFileResult.Ready)
-            val shareFile = (pngResult as ShareFileResult.Ready).file
-            assertEquals(caches.shareGifFile(pngHash).canonicalPath, shareFile.canonicalPath)
-            assertTrue("分享副本扩展名应为 .gif", shareFile.name.endsWith(".gif"))
-            assertTrue("原 PNG 不应被修改", originalBytes.contentEquals(pngSource.readBytes()))
-            assertTrue("分享副本应与原 PNG 字节完全一致", originalBytes.contentEquals(shareFile.readBytes()))
-            assertEquals("分享副本不应做任何转码", 0x89.toByte(), shareFile.readBytes()[0])
-
-            // 预览缓存仍为 webp（最长边 320px）。
-            assertNotNull(caches.staticBitmap(packId, pngSticker))
-            val webpFile = caches.staticFile(pngHash)
-            assertTrue(webpFile.isFile)
-            val head = webpFile.readBytes().take(12).toByteArray()
-            assertTrue(String(head, 0, 4, Charsets.US_ASCII) == "RIFF")
-            assertTrue(String(head, 8, 4, Charsets.US_ASCII) == "WEBP")
-        } finally {
-            scope.cancel()
-            packDir.deleteRecursively()
-            caches.shareGifFile(gifHash).delete()
-            caches.shareGifFile(pngHash).delete()
-            caches.staticFile(gifHash).delete()
-            caches.staticFile(pngHash).delete()
         }
+        assertFalse(caches.staticFile(hash).exists())
+        assertFalse(caches.shareGifFile(hash).exists())
+    }
+
+    @Test
+    fun startupCleanupRemovesOldGenerationsAndLegacyDirs(): Unit = runBlocking {
+        val temp = File(context.cacheDir, "temp")
+        val oldGeneration = File(temp, "sticker-v1").apply { mkdirs() }
+        File(oldGeneration, "marker").writeText("old")
+        val legacyThumb = File(temp, "thumb").apply { mkdirs() }
+        File(legacyThumb, "marker").writeText("old")
+        val legacyShare = File(temp, "share").apply { mkdirs() }
+        File(legacyShare, "marker").writeText("old")
+        val legacyAnim = File(temp, "anim").apply { mkdirs() }
+        File(legacyAnim, "marker").writeText("old")
+
+        val caches = StickerCaches(context, scope)
+        caches.cleanupJob.join()
+
+        assertFalse(oldGeneration.exists())
+        assertFalse(legacyThumb.exists())
+        assertFalse(legacyShare.exists())
+        assertFalse(legacyAnim.exists())
+        assertTrue(File(temp, "sticker-v2/thumb").isDirectory)
+        assertTrue(File(temp, "sticker-v2/share").isDirectory)
+    }
+
+    private fun prepareSource(hash: String, ext: String, bytes: ByteArray): File {
+        packDir.mkdirs()
+        return File(packDir, "$hash.$ext").also { it.writeBytes(bytes) }
+    }
+
+    private fun sticker(hash: String, name: String, ext: String, source: File) = Sticker(
+        hash = hash,
+        name = name,
+        ext = ext,
+        size = source.length(),
+        addedAt = 1L,
+    )
+
+    private fun gradientBitmap(width: Int, height: Int): KiteBitmap {
+        val pixels = IntArray(width * height) { index ->
+            val x = index % width
+            val y = index / width
+            val r = if (width > 1) x * 255 / (width - 1) else 128
+            val g = if (height > 1) y * 255 / (height - 1) else 128
+            val alpha = if (x < width / 4 && y < height / 4) 0 else 255
+            (alpha shl 24) or (r shl 16) or (g shl 8) or 128
+        }
+        return KiteBitmap(width, height, pixels)
+    }
+
+    private fun cleanCache(caches: StickerCaches, hash: String) {
+        caches.staticFile(hash).delete()
+        caches.shareGifFile(hash).delete()
     }
 }

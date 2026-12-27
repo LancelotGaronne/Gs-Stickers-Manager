@@ -21,8 +21,8 @@ sealed interface ShareResult {
 /**
  * 系统分享。微信 / QQ 只识别 GIF 表情：
  * - GIF 原文件直达；
- * - 非 GIF 原始文件通过 [StickerCaches.prepareShareFile] 复制一份扩展名为 `.gif`
- *   的副本（文件内容不变），以 `image/gif` 发送；原文件仍保留原格式。
+ * - 非 GIF 原始文件通过 [StickerCaches.prepareShareFile] 取得 ImageKodec 转成的
+ *   真实 GIF 缓存，以 `image/gif` 发送；原文件仍保留原格式。
  *
  * 悬浮窗可指定目标应用：使用 ACTION_SEND + setPackage 定向到微信/QQ/TIM
  * 的图片分享入口，这正是系统分享选择器调用的同一接口；若目标未安装或
