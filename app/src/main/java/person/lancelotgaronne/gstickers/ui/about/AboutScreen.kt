@@ -11,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -47,16 +48,21 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -67,12 +73,18 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import person.lancelotgaronne.gstickers.BuildConfig
 import person.lancelotgaronne.gstickers.GStickersApp
 import person.lancelotgaronne.gstickers.R
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import person.lancelotgaronne.gstickers.data.EmojiPlayOrder
 import person.lancelotgaronne.gstickers.data.EmojiRotationMode
 import person.lancelotgaronne.gstickers.data.ForegroundAppDetector
 import person.lancelotgaronne.gstickers.data.OverlayShareTarget
 import person.lancelotgaronne.gstickers.data.OverlaySettings
 import person.lancelotgaronne.gstickers.ui.common.ColorPickerDialog
+import person.lancelotgaronne.gstickers.ui.common.ConfirmDialog
 import person.lancelotgaronne.gstickers.ui.common.LetterAvatar
+import person.lancelotgaronne.gstickers.ui.common.formatFileSize
 import person.lancelotgaronne.gstickers.ui.licenses.ReferencesActivity
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -80,10 +92,8 @@ import kotlin.math.roundToInt
 private const val REPO_URL = "https://github.com/LancelotGaronne/Gs-Stickers-Manager"
 
 private enum class ColorField {
-    LIGHT_BUBBLE,
-    LIGHT_BORDER,
-    DARK_BUBBLE,
-    DARK_BORDER,
+    BUBBLE,
+    BORDER,
     POPUP,
 }
 
@@ -91,8 +101,25 @@ private enum class ColorField {
 @Composable
 fun AboutScreen(app: GStickersApp, modifier: Modifier = Modifier) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val scope = rememberCoroutineScope()
     val settings by app.overlaySettings.settings.collectAsStateWithLifecycle()
     var editingColor by remember { mutableStateOf<ColorField?>(null) }
+    var showClearCache by remember { mutableStateOf(false) }
+    var cacheSize by remember { mutableStateOf<Long?>(null) }
+    var cacheRefresh by remember { mutableIntStateOf(0) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) cacheRefresh++
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(cacheRefresh) {
+        cacheSize = withContext(Dispatchers.IO) { app.caches.cacheSizeBytes() }
+    }
 
     Column(
         modifier = modifier
@@ -193,58 +220,90 @@ fun AboutScreen(app: GStickersApp, modifier: Modifier = Modifier) {
         Spacer(Modifier.height(24.dp))
         SectionHeader(stringResource(R.string.settings_section_title))
 
-        // 外观
+        // 外观：三组「RGB 颜色 + 独立不透明度」
         GroupHeader(stringResource(R.string.settings_group_appearance))
+
+        ColorSection(stringResource(R.string.settings_bubble_color)) {
+            ColorSetting(
+                label = stringResource(R.string.settings_color_rgb),
+                color = settings.bubbleColor,
+                opacity = settings.bubbleColorOpacity,
+                onClick = { editingColor = ColorField.BUBBLE },
+            )
+            HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+            OpacitySetting(
+                label = stringResource(R.string.settings_color_opacity),
+                value = settings.bubbleColorOpacity,
+                range = 0f..1f,
+                onChange = { value ->
+                    app.overlaySettings.update { it.copy(bubbleColorOpacity = value) }
+                },
+            )
+        }
+
+        Spacer(Modifier.height(8.dp))
+        ColorSection(stringResource(R.string.settings_bubble_border_color)) {
+            ColorSetting(
+                label = stringResource(R.string.settings_color_rgb),
+                color = settings.borderColor,
+                opacity = settings.borderColorOpacity,
+                onClick = { editingColor = ColorField.BORDER },
+            )
+            HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+            OpacitySetting(
+                label = stringResource(R.string.settings_color_opacity),
+                value = settings.borderColorOpacity,
+                range = 0f..1f,
+                onChange = { value ->
+                    app.overlaySettings.update { it.copy(borderColorOpacity = value) }
+                },
+            )
+        }
+
+        Spacer(Modifier.height(8.dp))
+        ColorSection(stringResource(R.string.settings_popup_color)) {
+            val follows = settings.popupFollowsBubble
+            SwitchSetting(
+                label = stringResource(R.string.settings_popup_follows),
+                checked = follows,
+                onCheckedChange = { checked ->
+                    app.overlaySettings.update { it.copy(popupFollowsBubble = checked) }
+                },
+            )
+            HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+            ColorSetting(
+                label = stringResource(R.string.settings_color_rgb),
+                color = if (follows) settings.bubbleColor else settings.popupColor,
+                opacity = if (follows) settings.bubbleColorOpacity else settings.popupColorOpacity,
+                enabled = !follows,
+                onClick = { editingColor = ColorField.POPUP },
+            )
+            HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+            OpacitySetting(
+                label = stringResource(R.string.settings_color_opacity),
+                value = if (follows) settings.bubbleColorOpacity else settings.popupColorOpacity,
+                range = 0f..1f,
+                enabled = !follows,
+                onChange = { value ->
+                    app.overlaySettings.update { it.copy(popupColorOpacity = value) }
+                },
+            )
+        }
+
+        Spacer(Modifier.height(8.dp))
         Surface(
             shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Column {
-                OpacitySetting(
-                    label = stringResource(R.string.settings_bubble_opacity),
-                    value = settings.bubbleOpacity,
-                    range = 0.2f..1f,
-                    onChange = { value ->
-                        app.overlaySettings.update { it.copy(bubbleOpacity = value) }
-                    },
-                )
-                HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                OpacitySetting(
-                    label = stringResource(R.string.settings_hidden_opacity),
-                    value = settings.hiddenOpacity,
-                    range = 0f..1f,
-                    onChange = { value ->
-                        app.overlaySettings.update { it.copy(hiddenOpacity = value) }
-                    },
-                )
-                HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                GroupSubHeader(stringResource(R.string.settings_light_colors))
-                ColorSetting(
-                    label = stringResource(R.string.settings_bubble_background),
-                    color = settings.lightBubbleColor,
-                    onClick = { editingColor = ColorField.LIGHT_BUBBLE },
-                )
-                HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                ColorSetting(
-                    label = stringResource(R.string.settings_bubble_border),
-                    color = settings.lightBorderColor,
-                    onClick = { editingColor = ColorField.LIGHT_BORDER },
-                )
-                HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                GroupSubHeader(stringResource(R.string.settings_dark_colors))
-                ColorSetting(
-                    label = stringResource(R.string.settings_bubble_background),
-                    color = settings.darkBubbleColor,
-                    onClick = { editingColor = ColorField.DARK_BUBBLE },
-                )
-                HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                ColorSetting(
-                    label = stringResource(R.string.settings_bubble_border),
-                    color = settings.darkBorderColor,
-                    onClick = { editingColor = ColorField.DARK_BORDER },
-                )
-            }
+            OpacitySetting(
+                label = stringResource(R.string.settings_hidden_opacity),
+                value = settings.hiddenOpacity,
+                range = 0f..1f,
+                onChange = { value ->
+                    app.overlaySettings.update { it.copy(hiddenOpacity = value) }
+                },
+            )
         }
 
         // 窗口
@@ -255,37 +314,19 @@ fun AboutScreen(app: GStickersApp, modifier: Modifier = Modifier) {
             color = MaterialTheme.colorScheme.surfaceContainerLow,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Column {
-                GridColumnsSetting(
-                    columns = settings.gridColumns,
-                    onDecrease = {
-                        app.overlaySettings.update {
-                            it.copy(gridColumns = (it.gridColumns - 1).coerceAtLeast(2))
-                        }
-                    },
-                    onIncrease = {
-                        app.overlaySettings.update {
-                            it.copy(gridColumns = (it.gridColumns + 1).coerceAtMost(6))
-                        }
-                    },
-                )
-                HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                SwitchSetting(
-                    label = stringResource(R.string.settings_popup_follows),
-                    checked = settings.popupFollowsBubble,
-                    onCheckedChange = { checked ->
-                        app.overlaySettings.update { it.copy(popupFollowsBubble = checked) }
-                    },
-                )
-                if (!settings.popupFollowsBubble) {
-                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                    ColorSetting(
-                        label = stringResource(R.string.settings_popup_background),
-                        color = settings.popupBackgroundColor,
-                        onClick = { editingColor = ColorField.POPUP },
-                    )
-                }
-            }
+            GridColumnsSetting(
+                columns = settings.gridColumns,
+                onDecrease = {
+                    app.overlaySettings.update {
+                        it.copy(gridColumns = (it.gridColumns - 1).coerceAtLeast(2))
+                    }
+                },
+                onIncrease = {
+                    app.overlaySettings.update {
+                        it.copy(gridColumns = (it.gridColumns + 1).coerceAtMost(6))
+                    }
+                },
+            )
         }
 
         // 分享
@@ -345,6 +386,33 @@ fun AboutScreen(app: GStickersApp, modifier: Modifier = Modifier) {
             }
         }
 
+        // 缓存
+        Spacer(Modifier.height(16.dp))
+        GroupHeader(stringResource(R.string.settings_group_cache))
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { showClearCache = true }
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_clear_cache),
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = cacheSize?.let { formatFileSize(it) } ?: "…",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
         // Emoji 轮播
         Spacer(Modifier.height(16.dp))
         GroupHeader(stringResource(R.string.settings_group_emoji))
@@ -354,6 +422,37 @@ fun AboutScreen(app: GStickersApp, modifier: Modifier = Modifier) {
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(Modifier.padding(16.dp)) {
+                Text(
+                    text = stringResource(R.string.settings_emoji_order),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Spacer(Modifier.height(4.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    EmojiModeChip(
+                        label = stringResource(R.string.settings_emoji_order_random),
+                        selected = settings.emojiOrder == EmojiPlayOrder.RANDOM,
+                    ) {
+                        app.overlaySettings.update { it.copy(emojiOrder = EmojiPlayOrder.RANDOM) }
+                    }
+                    EmojiModeChip(
+                        label = stringResource(R.string.settings_emoji_order_forward),
+                        selected = settings.emojiOrder == EmojiPlayOrder.FORWARD,
+                    ) {
+                        app.overlaySettings.update { it.copy(emojiOrder = EmojiPlayOrder.FORWARD) }
+                    }
+                    EmojiModeChip(
+                        label = stringResource(R.string.settings_emoji_order_reverse),
+                        selected = settings.emojiOrder == EmojiPlayOrder.REVERSE,
+                    ) {
+                        app.overlaySettings.update { it.copy(emojiOrder = EmojiPlayOrder.REVERSE) }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                HorizontalDivider()
+                Spacer(Modifier.height(12.dp))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -413,15 +512,29 @@ fun AboutScreen(app: GStickersApp, modifier: Modifier = Modifier) {
                 editingColor = null
                 app.overlaySettings.update { current ->
                     when (field) {
-                        ColorField.LIGHT_BUBBLE -> current.copy(lightBubbleColor = color)
-                        ColorField.LIGHT_BORDER -> current.copy(lightBorderColor = color)
-                        ColorField.DARK_BUBBLE -> current.copy(darkBubbleColor = color)
-                        ColorField.DARK_BORDER -> current.copy(darkBorderColor = color)
-                        ColorField.POPUP -> current.copy(popupBackgroundColor = color)
+                        ColorField.BUBBLE -> current.copy(bubbleColor = color)
+                        ColorField.BORDER -> current.copy(borderColor = color)
+                        ColorField.POPUP -> current.copy(popupColor = color)
                     }
                 }
             },
             onDismiss = { editingColor = null },
+        )
+    }
+
+    if (showClearCache) {
+        ConfirmDialog(
+            title = stringResource(R.string.settings_clear_cache),
+            text = stringResource(R.string.settings_clear_cache_confirm),
+            onConfirm = {
+                showClearCache = false
+                scope.launch {
+                    app.caches.clearCaches()
+                    cacheSize = withContext(Dispatchers.IO) { app.caches.cacheSizeBytes() }
+                    Toast.makeText(context, R.string.settings_cache_cleared, Toast.LENGTH_SHORT).show()
+                }
+            },
+            onDismiss = { showClearCache = false },
         )
     }
 }
@@ -507,13 +620,25 @@ private fun GroupHeader(text: String) {
 }
 
 @Composable
-private fun GroupSubHeader(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 2.dp),
-    )
+private fun ColorSection(
+    title: String,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(vertical = 4.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 2.dp),
+            )
+            content()
+        }
+    }
 }
 
 @Composable
@@ -522,8 +647,13 @@ private fun OpacitySetting(
     value: Float,
     range: ClosedFloatingPointRange<Float>,
     onChange: (Float) -> Unit,
+    enabled: Boolean = true,
 ) {
-    Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+    Column(
+        Modifier
+            .alpha(if (enabled) 1f else 0.45f)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(text = label, modifier = Modifier.weight(1f))
             Text(
@@ -536,6 +666,7 @@ private fun OpacitySetting(
             value = value.coerceIn(range.start, range.endInclusive),
             onValueChange = onChange,
             valueRange = range,
+            enabled = enabled,
         )
     }
 }
@@ -574,23 +705,22 @@ private fun GridColumnsSetting(
 private fun ColorSetting(
     label: String,
     color: Int,
+    opacity: Float,
     onClick: () -> Unit,
+    enabled: Boolean = true,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier)
+            .alpha(if (enabled) 1f else 0.45f)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
             Text(label)
             Text(
-                text = if (color ushr 24 == 0) {
-                    stringResource(R.string.settings_color_transparent)
-                } else {
-                    String.format(Locale.US, "#%08X", color)
-                },
+                text = String.format(Locale.US, "#%06X", color and 0xFFFFFF),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -599,7 +729,7 @@ private fun ColorSetting(
             modifier = Modifier
                 .size(26.dp)
                 .clip(CircleShape)
-                .background(Color(color))
+                .background(Color(OverlaySettings.withOpacity(color, opacity)))
                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
         )
     }
@@ -641,11 +771,9 @@ private fun EmojiModeChip(label: String, selected: Boolean, onClick: () -> Unit)
 }
 
 private fun colorOf(field: ColorField, settings: OverlaySettings): Int = when (field) {
-    ColorField.LIGHT_BUBBLE -> settings.lightBubbleColor
-    ColorField.LIGHT_BORDER -> settings.lightBorderColor
-    ColorField.DARK_BUBBLE -> settings.darkBubbleColor
-    ColorField.DARK_BORDER -> settings.darkBorderColor
-    ColorField.POPUP -> settings.popupBackgroundColor
+    ColorField.BUBBLE -> settings.bubbleColor
+    ColorField.BORDER -> settings.borderColor
+    ColorField.POPUP -> settings.popupColor
 }
 
 @Composable

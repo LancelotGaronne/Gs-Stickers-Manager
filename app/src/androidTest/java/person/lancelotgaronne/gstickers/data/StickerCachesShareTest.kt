@@ -289,6 +289,28 @@ class StickerCachesShareTest {
         assertTrue(File(temp, "sticker-v3/share").isDirectory)
     }
 
+    @Test
+    fun clearCachesRemovesDiskCacheAndReportsSize(): Unit = runBlocking {
+        val caches = StickerCaches(context, scope)
+        caches.cleanupJob.join()
+        val hash = "9999999999999999"
+        val source = prepareSource(hash, "png", ImageKodec.encodePng(gradientBitmap(80, 60)))
+        val sticker = sticker(hash, "clear.png", "png", source)
+        assertNotNull(caches.staticBitmap(packId, sticker))
+        assertTrue(caches.prepareShareFile(packId, sticker) is ShareFileResult.Ready)
+        assertTrue(caches.cacheSizeBytes() > 0L)
+
+        caches.clearCaches()
+
+        assertFalse(caches.staticFile(hash).exists())
+        assertFalse(caches.shareGifFile(hash).exists())
+        assertEquals(0L, caches.cacheSizeBytes())
+        assertTrue(File(context.cacheDir, "temp/sticker-v3/thumb").isDirectory)
+        assertTrue(File(context.cacheDir, "temp/sticker-v3/share").isDirectory)
+        // 原始文件不受清空缓存影响。
+        assertTrue(source.isFile)
+    }
+
     private fun assertColorClose(message: String, expected: Int, actual: Int, tolerance: Int = 2) {
         val expectedAlpha = expected ushr 24
         val actualAlpha = actual ushr 24

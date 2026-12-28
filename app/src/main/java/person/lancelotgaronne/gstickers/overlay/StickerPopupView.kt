@@ -9,7 +9,10 @@ import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.util.LruCache
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.widget.AbsListView
 import android.widget.BaseAdapter
@@ -28,6 +31,7 @@ import person.lancelotgaronne.gstickers.data.StickerCaches
 import person.lancelotgaronne.gstickers.data.StickerPack
 import java.io.File
 import java.util.Locale
+import kotlin.math.hypot
 import kotlin.math.max
 
 /**
@@ -39,8 +43,8 @@ class StickerPopupView(
     private val packs: List<StickerPack>,
     private val caches: StickerCaches,
     private val settings: OverlaySettings,
-    darkMode: Boolean,
     popupWidthPx: Int,
+    private val onHeaderDrag: (dx: Float, dy: Float, finished: Boolean) -> Unit,
     private val onDismiss: () -> Unit,
     private val onStickerSelected: (packId: String, sticker: Sticker) -> Unit,
 ) : LinearLayout(context) {
@@ -50,7 +54,7 @@ class StickerPopupView(
     private val spacingPx = dp(8)
     private val gridWidthPx = (popupWidthPx - paddingPx * 2).coerceAtLeast(dp(120))
 
-    private val popupColor = settings.popupColor(darkMode)
+    private val popupColor = settings.resolvedPopupColor()
     private val darkBackground = Color.luminance(popupColor) < 0.5f
     private val contentColor = if (darkBackground) Color.WHITE else Color.BLACK
     private val itemBackground = if (darkBackground) 0x33FFFFFF else 0x14000000
@@ -60,18 +64,85 @@ class StickerPopupView(
     private val backButton: ImageButton
     private val closeButton: ImageButton
     private val titleView: TextView
+    private val header: LinearLayout
 
     private var inPack = false
+    private var headerDragging = false
+    private var headerDownX = 0f
+    private var headerDownY = 0f
+    private var headerLastX = 0f
+    private var headerLastY = 0f
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+    private val longPressRunnable = Runnable {
+        headerDragging = true
+        header.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+    }
 
     init {
         orientation = VERTICAL
         background = rounded(popupColor, dp(20).toFloat())
         setPadding(paddingPx, dp(6), paddingPx, paddingPx)
 
-        val header = LinearLayout(context).apply {
+        header = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, dp(48))
+        }
+
+        // 长按顶部标题区域后拖动整个悬浮窗口；默认打开位置仍由服务计算。
+        header.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    headerDragging = false
+                    headerDownX = event.rawX
+                    headerDownY = event.rawY
+                    headerLastX = event.rawX
+                    headerLastY = event.rawY
+                    header.removeCallbacks(longPressRunnable)
+                    header.postDelayed(
+                        longPressRunnable,
+                        ViewConfiguration.getLongPressTimeout().toLong(),
+                    )
+                    true
+                }
+
+                MotionEvent.ACTION_MOVE -> {
+                    if (headerDragging) {
+                        val dx = event.rawX - headerLastX
+                        val dy = event.rawY - headerLastY
+                        headerLastX = event.rawX
+                        headerLastY = event.rawY
+                        onHeaderDrag(dx, dy, false)
+                    } else {
+                        if (hypot(event.rawX - headerDownX, event.rawY - headerDownY) > touchSlop) {
+                            header.removeCallbacks(longPressRunnable)
+                        }
+                        headerLastX = event.rawX
+                        headerLastY = event.rawY
+                    }
+                    true
+                }
+
+                MotionEvent.ACTION_UP -> {
+                    header.removeCallbacks(longPressRunnable)
+                    if (headerDragging) {
+                        headerDragging = false
+                        onHeaderDrag(0f, 0f, true)
+                    }
+                    true
+                }
+
+                MotionEvent.ACTION_CANCEL -> {
+                    header.removeCallbacks(longPressRunnable)
+                    if (headerDragging) {
+                        headerDragging = false
+                        onHeaderDrag(0f, 0f, true)
+                    }
+                    true
+                }
+
+                else -> true
+            }
         }
 
         backButton = iconButton(R.drawable.ic_overlay_back, context.getString(R.string.action_back))

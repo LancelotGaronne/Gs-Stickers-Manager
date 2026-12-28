@@ -72,6 +72,21 @@ class StickerCaches(
     fun sourceFile(packId: String, sticker: Sticker): File =
         File(context.filesDir, "packs/$packId/${sticker.hash}.${sticker.ext}")
 
+    /** 当前应用缓存目录占用的总字节数（含预览 / 分享缓存与导入临时文件）。 */
+    fun cacheSizeBytes(): Long = runCatching {
+        context.cacheDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+    }.getOrDefault(0L)
+
+    /** 清空磁盘缓存与内存预览缓存；原始表情文件不受影响。 */
+    suspend fun clearCaches() = withContext(Dispatchers.IO) {
+        memoryCache.evictAll()
+        context.cacheDir.listFiles()?.forEach { child ->
+            runCatching { child.deleteRecursively() }
+        }
+        staticDir.mkdirs()
+        shareDir.mkdirs()
+    }
+
     fun staticFile(hash: String): File = File(staticDir, "$hash.webp")
 
     /** 非 GIF 表情转换后的真实 GIF 分享缓存。 */

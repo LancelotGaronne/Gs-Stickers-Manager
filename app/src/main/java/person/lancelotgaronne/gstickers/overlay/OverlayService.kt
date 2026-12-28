@@ -35,6 +35,7 @@ import person.lancelotgaronne.gstickers.GStickersApp
 import person.lancelotgaronne.gstickers.MainActivity
 import person.lancelotgaronne.gstickers.R
 import person.lancelotgaronne.gstickers.data.EmojiCatalog
+import person.lancelotgaronne.gstickers.data.EmojiRotation
 import person.lancelotgaronne.gstickers.data.ForegroundAppDetector
 import person.lancelotgaronne.gstickers.data.OverlaySettings
 import person.lancelotgaronne.gstickers.data.OverlayShareTarget
@@ -59,6 +60,7 @@ class OverlayService : Service() {
     private var bubbleParams: WindowManager.LayoutParams? = null
     private var bubbleSizePx = 0
     private var hiddenAtEdge = false
+    private var bubbleRightDocked = true
 
     private var popupView: StickerPopupView? = null
     private var popupParams: WindowManager.LayoutParams? = null
@@ -74,6 +76,7 @@ class OverlayService : Service() {
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         settings = app.overlaySettings.settings.value
         currentEmojis = settings.resolvedEmojis().ifEmpty { EmojiCatalog.DEFAULT }
+        emojiIndex = EmojiRotation.initialIndex(currentEmojis.size, settings.emojiOrder)
 
         startForegroundWithNotification()
 
@@ -131,10 +134,16 @@ class OverlayService : Service() {
         val params = bubbleParams ?: return
         val view = bubbleView ?: return
         val dm = resources.displayMetrics
-        params.x = params.x.coerceIn(-(bubbleSizePx * 4) / 5, dm.widthPixels - bubbleSizePx / 5)
-        params.y = params.y.coerceIn(0, dm.heightPixels - bubbleSizePx)
+        params.y = OverlayGeometry.clampY(params.y, dm.heightPixels, bubbleSizePx)
+        params.x = if (hiddenAtEdge) {
+            OverlayGeometry.hiddenX(bubbleRightDocked, dm.widthPixels, bubbleSizePx)
+        } else {
+            OverlayGeometry.visibleX(bubbleRightDocked, dm.widthPixels, bubbleSizePx)
+        }
+        view.alpha = if (hiddenAtEdge) settings.hiddenOpacity else 1f
         runCatching { windowManager.updateViewLayout(view, params) }
         applySettings(settings)
+        scheduleIdleHide()
     }
 
     // ---- 气泡 ----
@@ -142,7 +151,7 @@ class OverlayService : Service() {
     private fun addBubble(): Boolean {
         val dm = resources.displayMetrics
         bubbleSizePx = (64 * dm.density).toInt()
-        val dark = isNightMode()
+        bubbleRightDocked = true
 
         val params = WindowManager.LayoutParams(
             bubbleSizePx,
@@ -159,9 +168,9 @@ class OverlayService : Service() {
         }
 
         val view = BubbleView(this).apply {
-            setAppearance(settings.bubbleColor(dark), settings.borderColor(dark))
-            setEmoji(currentEmojis.firstOrNull() ?: "😀")
-            alpha = settings.bubbleOpacity
+            setAppearance(settings.resolvedBubbleColor(), settings.resolvedBorderColor())
+            setEmoji(currentEmojis.getOrElse(emojiIndex) { "😀" })
+            alpha = 1f
             onTouchDown = {
                 idleJob?.cancel()
                 bubbleAnimator?.cancel()
@@ -191,6 +200,8 @@ class OverlayService : Service() {
 
     private fun onBubbleTap() {
         if (hiddenAtEdge) {
+            // 隐藏状态点击直接打开表情窗口，同时把气泡滑回可见位置。
+            showPopup()
             animateShow()
         } else {
             showPopup()
@@ -204,30 +215,41 @@ class OverlayService : Service() {
 
         if (hiddenAtEdge) {
             hiddenAtEdge = false
-            view.alpha = settings.bubbleOpacity
+            view.alpha = 1f
         }
 
         params.x = (params.x + dx).toInt()
-            .coerceIn(-(bubbleSizePx * 4) / 5, dm.widthPixels - bubbleSizePx / 5)
         params.y = (params.y + dy).toInt()
-            .coerceIn(0, dm.heightPixels - bubbleSizePx)
         runCatching { windowManager.updateViewLayout(view, params) }
 
         if (finished) {
-            snapToEdge()
+            if (OverlayGeometry.isOutsideScreen(
+                    params.x,
+                    params.y,
+                    dm.widthPixels,
+                    dm.heightPixels,
+                    bubbleSizePx,
+                )
+            ) {
+                // 拖出屏幕边界视为收起，不再弹回屏幕边缘。
+                animateHide()
+            } else {
+                snapToEdge()
+            }
         }
     }
 
     private fun snapToEdge() {
         val params = bubbleParams ?: return
         val dm = resources.displayMetrics
-        val targetX = if (params.x + bubbleSizePx / 2 < dm.widthPixels / 2) {
-            0
-        } else {
-            dm.widthPixels - bubbleSizePx
-        }
+        bubbleRightDocked = OverlayGeometry.sideIsRight(params.x, dm.widthPixels, bubbleSizePx)
         hiddenAtEdge = false
-        animateTo(targetX, settings.bubbleOpacity, 180)
+        params.y = OverlayGeometry.clampY(params.y, dm.heightPixels, bubbleSizePx)
+        animateTo(
+            OverlayGeometry.visibleX(bubbleRightDocked, dm.widthPixels, bubbleSizePx),
+            1f,
+            180,
+        )
         scheduleIdleHide()
     }
 
@@ -246,31 +268,33 @@ class OverlayService : Service() {
         idleJob?.cancel()
         val dm = resources.displayMetrics
         val params = bubbleParams ?: return
-        val onRight = params.x + bubbleSizePx / 2 >= dm.widthPixels / 2
-        val targetX = if (onRight) {
-            dm.widthPixels - (bubbleSizePx / 5)
-        } else {
-            -(bubbleSizePx * 4) / 5
-        }
+        bubbleRightDocked = OverlayGeometry.sideIsRight(params.x, dm.widthPixels, bubbleSizePx)
+        params.y = OverlayGeometry.clampY(params.y, dm.heightPixels, bubbleSizePx)
         hiddenAtEdge = true
-        animateTo(targetX, settings.hiddenOpacity, 260)
+        animateTo(
+            OverlayGeometry.hiddenX(bubbleRightDocked, dm.widthPixels, bubbleSizePx),
+            settings.hiddenOpacity,
+            260,
+        )
     }
 
     private fun animateShow() {
         val dm = resources.displayMetrics
         val params = bubbleParams ?: return
-        val onRight = params.x + bubbleSizePx / 2 >= dm.widthPixels / 2
-        val targetX = if (onRight) dm.widthPixels - bubbleSizePx else 0
         hiddenAtEdge = false
         advanceEmoji()
-        animateTo(targetX, settings.bubbleOpacity, 220)
+        animateTo(
+            OverlayGeometry.visibleX(bubbleRightDocked, dm.widthPixels, bubbleSizePx),
+            1f,
+            220,
+        )
         scheduleIdleHide()
     }
 
-    /** 收起后再次唤出时切换一次 emoji。 */
+    /** 收起后再次唤出时按设置顺序切换一次 emoji。 */
     private fun advanceEmoji() {
         if (currentEmojis.isEmpty()) return
-        emojiIndex = (emojiIndex + 1) % currentEmojis.size
+        emojiIndex = EmojiRotation.nextIndex(emojiIndex, currentEmojis.size, settings.emojiOrder)
         bubbleView?.setEmoji(currentEmojis[emojiIndex])
     }
 
@@ -296,21 +320,15 @@ class OverlayService : Service() {
     }
 
     private fun applySettings(updated: OverlaySettings) {
-        val dark = isNightMode()
-        bubbleView?.setAppearance(updated.bubbleColor(dark), updated.borderColor(dark))
-        bubbleView?.alpha = if (hiddenAtEdge) updated.hiddenOpacity else updated.bubbleOpacity
+        bubbleView?.setAppearance(updated.resolvedBubbleColor(), updated.resolvedBorderColor())
+        bubbleView?.alpha = if (hiddenAtEdge) updated.hiddenOpacity else 1f
 
         val emojis = updated.resolvedEmojis().ifEmpty { EmojiCatalog.DEFAULT }
         if (emojis != currentEmojis) {
             currentEmojis = emojis
-            emojiIndex = 0
-            bubbleView?.setEmoji(currentEmojis.first())
+            emojiIndex = EmojiRotation.initialIndex(emojis.size, updated.emojiOrder)
+            bubbleView?.setEmoji(currentEmojis.getOrElse(emojiIndex) { "😀" })
         }
-    }
-
-    private fun isNightMode(): Boolean {
-        val mode = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
-        return mode == Configuration.UI_MODE_NIGHT_YES
     }
 
     private fun systemDimensionPx(name: String): Int {
@@ -364,8 +382,8 @@ class OverlayService : Service() {
             packs = packs,
             caches = app.caches,
             settings = settings,
-            darkMode = isNightMode(),
             popupWidthPx = popupWidth,
+            onHeaderDrag = { dx, dy, _ -> movePopupBy(dx, dy) },
             onDismiss = { hidePopup() },
             onStickerSelected = { packId, sticker -> shareSticker(packId, sticker) },
         )
@@ -414,6 +432,18 @@ class OverlayService : Service() {
             Log.e(TAG, "显示表情窗口失败", e)
             hidePopup()
         }
+    }
+
+    private fun movePopupBy(dx: Float, dy: Float) {
+        if (dx == 0f && dy == 0f) return
+        val view = popupView ?: return
+        val params = popupParams ?: return
+        val dm = resources.displayMetrics
+        val maxX = (dm.widthPixels - params.width).coerceAtLeast(0)
+        val maxY = (dm.heightPixels - params.height).coerceAtLeast(0)
+        params.x = (params.x + dx).toInt().coerceIn(0, maxX)
+        params.y = (params.y + dy).toInt().coerceIn(0, maxY)
+        runCatching { windowManager.updateViewLayout(view, params) }
     }
 
     private fun hidePopup() {
