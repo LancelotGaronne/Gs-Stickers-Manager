@@ -91,6 +91,29 @@ class PackDetailViewModel(
 
     fun isNameAvailable(name: String): Boolean = repository.isNameAvailable(name, exceptId = packId)
 
+    fun isNewPackNameAvailable(name: String): Boolean =
+        repository.isNameAvailable(name, exceptId = null)
+
+    fun createPack(
+        name: String,
+        author: String = "",
+        onCreated: (StickerPack) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            runCatching { repository.createPack(name, author) }
+                .onSuccess { pack ->
+                    onCreated(pack)
+                    _events.trySend(
+                        getApplication<Application>().getString(
+                            R.string.message_pack_created,
+                            pack.name,
+                        ),
+                    )
+                }
+                .onFailure { postError(it) }
+        }
+    }
+
     fun moveSticker(fromIndex: Int, toIndex: Int) {
         if (_mode.value != DetailMode.BROWSE) return
         val current = _working.value
@@ -231,7 +254,8 @@ class PackDetailViewModel(
         if (_working.value.isEmpty()) return
         _selected.value = emptySet()
         _sortOrder.value = emptyList()
-        _renameDrafts.value = _working.value.associate { it.hash to it.name }
+        // 输入框默认为空，原名只作为 placeholder 显示；留空的项确认时跳过改名。
+        _renameDrafts.value = emptyMap()
         _mode.value = DetailMode.BATCH_RENAME
     }
 

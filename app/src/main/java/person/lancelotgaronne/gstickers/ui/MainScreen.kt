@@ -29,6 +29,8 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DriveFileRenameOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Face
+import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.FormatListNumbered
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Info
@@ -217,6 +219,12 @@ private fun PacksTab(
             onDelete = { currentDetailPack?.let { deletePack = it } },
             onBatchSort = { currentDetailVm?.enterBatchSort() },
             onBatchRename = { currentDetailVm?.enterBatchRename() },
+            onExportCurrent = {
+                currentDetailPack?.let { pack ->
+                    pendingExportIds = setOf(pack.id)
+                    exportLauncher.launch(exportPackFileName(pack.name))
+                }
+            },
         )
 
         AnimatedContent(
@@ -472,9 +480,13 @@ private fun PacksActionBar(
     onDelete: () -> Unit,
     onBatchSort: () -> Unit,
     onBatchRename: () -> Unit,
+    onExportCurrent: () -> Unit,
 ) {
     var showAddMenu by remember { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
+    LaunchedEffect(inPack) {
+        if (inPack) showAddMenu = false else showMoreMenu = false
+    }
 
     Row(
         modifier = Modifier
@@ -491,53 +503,49 @@ private fun PacksActionBar(
         Spacer(Modifier.weight(1f))
 
         Box {
-            IconButton(onClick = { showAddMenu = true }) {
+            IconButton(
+                onClick = {
+                    if (inPack) {
+                        onAddStickers()
+                    } else {
+                        showAddMenu = true
+                    }
+                },
+            ) {
                 Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.menu_add_stickers))
             }
-            DropdownMenu(
-                expanded = showAddMenu,
-                onDismissRequest = { showAddMenu = false },
-            ) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.menu_add_stickers)) },
-                    onClick = {
-                        showAddMenu = false
-                        onAddStickers()
-                    },
-                )
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.menu_new_pack)) },
-                    onClick = {
-                        showAddMenu = false
-                        onNewPack()
-                    },
-                )
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.menu_export)) },
-                    onClick = {
-                        showAddMenu = false
-                        onExport()
-                    },
-                )
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.menu_import)) },
-                    onClick = {
-                        showAddMenu = false
-                        onImport()
-                    },
-                )
+            if (!inPack) {
+                DropdownMenu(
+                    expanded = showAddMenu,
+                    onDismissRequest = { showAddMenu = false },
+                ) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.menu_add_stickers)) },
+                        onClick = {
+                            showAddMenu = false
+                            onAddStickers()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.menu_new_pack)) },
+                        onClick = {
+                            showAddMenu = false
+                            onNewPack()
+                        },
+                    )
+                }
             }
         }
 
-        if (inPack) {
-            Box {
-                IconButton(onClick = { showMoreMenu = true }) {
-                    Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.action_more))
-                }
-                DropdownMenu(
-                    expanded = showMoreMenu,
-                    onDismissRequest = { showMoreMenu = false },
-                ) {
+        Box {
+            IconButton(onClick = { showMoreMenu = true }) {
+                Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.action_more))
+            }
+            DropdownMenu(
+                expanded = showMoreMenu,
+                onDismissRequest = { showMoreMenu = false },
+            ) {
+                if (inPack) {
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.action_rename)) },
                         leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
@@ -606,10 +614,52 @@ private fun PacksActionBar(
                             onBatchRename()
                         },
                     )
+                    HorizontalDivider()
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.menu_export)) },
+                        leadingIcon = {
+                            Icon(Icons.Filled.FileDownload, contentDescription = null)
+                        },
+                        onClick = {
+                            showMoreMenu = false
+                            onExportCurrent()
+                        },
+                    )
+                } else {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.menu_export)) },
+                        leadingIcon = {
+                            Icon(Icons.Filled.FileDownload, contentDescription = null)
+                        },
+                        onClick = {
+                            showMoreMenu = false
+                            onExport()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.menu_import)) },
+                        leadingIcon = {
+                            Icon(Icons.Filled.FileUpload, contentDescription = null)
+                        },
+                        onClick = {
+                            showMoreMenu = false
+                            onImport()
+                        },
+                    )
                 }
             }
         }
     }
+}
+
+private fun exportPackFileName(packName: String): String {
+    val safe = packName
+        .replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_")
+        .trim()
+        .trimEnd('.')
+        .take(80)
+        .ifBlank { "表情包" }
+    return "$safe.zip"
 }
 
 @Composable

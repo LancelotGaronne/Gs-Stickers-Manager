@@ -53,4 +53,14 @@ class BatchStickerOpsTest {
         )
         assertEquals(mapOf(list[0].hash to "New A"), changes)
     }
+
+    @Test
+    fun `empty drafts leave all names unchanged`() {
+        val list = stickers("A", "B", "C")
+        assertEquals(emptyMap<String, String>(), BatchStickerOps.changedNames(list, emptyMap()))
+        assertEquals(
+            emptyMap<String, String>(),
+            BatchStickerOps.changedNames(list, mapOf(list[0].hash to "")),
+        )
+    }
 }

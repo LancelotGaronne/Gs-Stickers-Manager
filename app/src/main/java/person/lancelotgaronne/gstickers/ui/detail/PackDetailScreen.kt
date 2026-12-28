@@ -277,7 +277,7 @@ fun PackDetailContent(
                                         enabled = mode == DetailMode.BROWSE,
                                     ),
                                     renameValue = if (mode == DetailMode.BATCH_RENAME) {
-                                        renameDrafts[sticker.hash] ?: sticker.name
+                                        renameDrafts[sticker.hash].orEmpty()
                                     } else {
                                         null
                                     },
@@ -448,6 +448,8 @@ fun PackDetailContent(
         MoveToPackDialog(
             packs = allPacks,
             currentPackId = currentPack.id,
+            isNameAvailable = { name -> vm.isNewPackNameAvailable(name) },
+            onCreatePack = { name, author -> vm.createPack(name, author) },
             onSelect = { target ->
                 showMove = false
                 vm.moveSelected(target.id)
@@ -598,8 +600,15 @@ private fun StickerRow(
                     )
                     Spacer(Modifier.width(12.dp))
                     OutlinedTextField(
-                        value = renameValue ?: sticker.name,
+                        value = renameValue.orEmpty(),
                         onValueChange = onRenameValueChange,
+                        placeholder = {
+                            Text(
+                                text = sticker.name,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
                         singleLine = true,
                         textStyle = MaterialTheme.typography.bodyLarge,
                         shape = RoundedCornerShape(12.dp),
