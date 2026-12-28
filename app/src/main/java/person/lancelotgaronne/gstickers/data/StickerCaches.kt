@@ -39,8 +39,8 @@ sealed interface ShareFileResult {
  * 缓存管理。
  *
  * 所有缓存放在一个可整体失效的代际根目录下：
- * - 预览：`sticker-v2/thumb/<hash>.webp`（最长边 320px、质量 82），仅用于列表/悬浮窗；
- * - 分享：`sticker-v2/share/<hash>.gif`，非 GIF 原图经 ImageKodec 转成真正 GIF 后的缓存；
+ * - 预览：`sticker-v3/thumb/<hash>.webp`（最长边 320px、质量 82），仅用于列表/悬浮窗；
+ * - 分享：`sticker-v3/share/<hash>.gif`，非 GIF 原图经 ImageKodec 转成真正 GIF 后的缓存；
  * - 真实 GIF 原文件直接发送，不生成分享缓存。
  *
  * 启动时清理其他 `sticker-v*` 代际目录；旧版的 temp/thumb、temp/share、temp/anim
@@ -287,7 +287,7 @@ class StickerCaches(
     companion object {
         private const val TAG = "StickerCaches"
         private const val CACHE_PREFIX = "sticker-v"
-        private const val CACHE_GENERATION = "sticker-v2"
+        private const val CACHE_GENERATION = "sticker-v3"
         private const val HASH_LOCK_COUNT = 32
         private const val MEMORY_CACHE_BYTES = 24 * 1024 * 1024
 

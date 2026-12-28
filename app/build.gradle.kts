@@ -17,8 +17,8 @@ android {
         applicationId = "person.lancelotgaronne.gstickers"
         minSdk = 28
         targetSdk = 37
-        versionCode = 7
-        versionName = "0.0.6"
+        versionCode = 8
+        versionName = "0.0.6.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

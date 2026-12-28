@@ -5,6 +5,7 @@ import io.github.yuroyami.imagekodec.ColorTarget
 import io.github.yuroyami.imagekodec.GifEncodeOptions
 import io.github.yuroyami.imagekodec.ImageDecodeException
 import io.github.yuroyami.imagekodec.ImageKodec
+import io.github.yuroyami.imagekodec.KiteBitmap
 import io.github.yuroyami.imagekodec.UnsupportedImageException
 import io.github.yuroyami.imagekodec.WebpEncodeOptions
 import io.github.yuroyami.imagekodec.scaled
@@ -93,7 +94,8 @@ object StickerImageCodec {
      * 把非 GIF 源文件转成真正的 GIF 字节。
      *
      * 静态图保持原始尺寸，使用 256 色中位切分 + Floyd–Steinberg 抖动；
-     * 多帧图（APNG / 动态 WebP 等）保留动画帧。超过预算或解码失败返回 null。
+     * 多帧图（APNG / 动态 WebP 等）保留动画帧。解码后先把半透明像素合成到纯白底，
+     * 避免 GIF 丢弃 alpha 后边缘发黑。超过预算或解码失败返回 null。
      */
     fun convertToGif(source: File): ByteArray? {
         val bytes = readSource(source) ?: return null
@@ -112,6 +114,9 @@ object StickerImageCodec {
                     maxFrames = MAX_ANIMATION_FRAMES,
                     colorTarget = ColorTarget.Srgb(),
                 )
+                animation.frames.forEach { frame ->
+                    matteSemiTransparentOnWhite(frame.bitmap)
+                }
                 ImageKodec.encodeGif(
                     animation,
                     GifEncodeOptions { dither = true },
@@ -122,6 +127,7 @@ object StickerImageCodec {
                     applyOrientation = true,
                     colorTarget = ColorTarget.Srgb(),
                 )
+                matteSemiTransparentOnWhite(bitmap)
                 ImageKodec.encodeGif(
                     bitmap,
                     GifEncodeOptions { dither = true },
@@ -164,6 +170,24 @@ object StickerImageCodec {
         bytes.size >= 12 &&
             String(bytes, 0, 4, Charsets.US_ASCII) == "RIFF" &&
             String(bytes, 8, 4, Charsets.US_ASCII) == "WEBP"
+
+    /**
+     * GIF 只能保存 1-bit 透明，ImageKodec 会按 alpha 阈值丢弃半透明信息。
+     * 编码前把 0 < alpha < 255 的像素与纯白底合成并设为不透明；alpha=0 仍保持透明。
+     */
+    private fun matteSemiTransparentOnWhite(bitmap: KiteBitmap) {
+        val pixels = bitmap.argb
+        for (index in pixels.indices) {
+            val argb = pixels[index]
+            val alpha = argb ushr 24
+            if (alpha == 0 || alpha == 255) continue
+            val inverse = 255 - alpha
+            val r = (((argb ushr 16) and 0xFF) * alpha + 255 * inverse + 127) / 255
+            val g = (((argb ushr 8) and 0xFF) * alpha + 255 * inverse + 127) / 255
+            val b = ((argb and 0xFF) * alpha + 255 * inverse + 127) / 255
+            pixels[index] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+        }
+    }
 
     private fun readSource(source: File): ByteArray? {
         if (!source.isFile) return null

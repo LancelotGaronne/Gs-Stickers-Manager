@@ -25,6 +25,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import kotlin.math.abs
 
 @RunWith(AndroidJUnit4::class)
 class StickerCachesShareTest {
@@ -100,7 +101,7 @@ class StickerCachesShareTest {
         val previewFile = caches.staticFile(pngHash)
         assertTrue(previewFile.isFile)
         assertTrue(StickerImageCodec.isWebpFile(previewFile))
-        assertTrue(previewFile.canonicalPath.contains("sticker-v2"))
+        assertTrue(previewFile.canonicalPath.contains("sticker-v3"))
         val previewInfo = ImageKodec.probe(previewFile.readBytes())
         assertEquals(ImageFormat.WEBP, previewInfo.format)
         assertEquals(320, previewInfo.width)
@@ -125,11 +126,48 @@ class StickerCachesShareTest {
     }
 
     @Test
+    fun semiTransparentPixelsAreMattedOverWhiteInShareGif(): Unit = runBlocking {
+        val caches = StickerCaches(context, scope)
+        caches.cleanupJob.join()
+        val hash = "8888888888888888"
+        val bitmap = KiteBitmap(
+            2,
+            2,
+            intArrayOf(
+                0x00000000, // (0,0) 完全透明
+                0xFF000000.toInt(), // (1,0) 不透明黑
+                0x80000000.toInt(), // (0,1) 半透明黑
+                0x80FF0000.toInt(), // (1,1) 半透明红
+            ),
+        )
+        val source = prepareSource(hash, "png", ImageKodec.encodePng(bitmap))
+        val sticker = sticker(hash, "alpha.png", "png", source)
+
+        val result = caches.prepareShareFile(packId, sticker)
+        assertTrue(result is ShareFileResult.Ready)
+        val decoded = ImageKodec.decode((result as ShareFileResult.Ready).file.readBytes())
+        assertEquals("完全透明像素应保持透明", 0, decoded[0, 0] ushr 24)
+        assertEquals("不透明像素应保持原色", 0xFF000000.toInt(), decoded[1, 0])
+        assertColorClose("半透明黑应合成到白色底", 0xFF7F7F7F.toInt(), decoded[0, 1])
+        assertColorClose("半透明红应合成到白色底", 0xFFFF7F7F.toInt(), decoded[1, 1])
+
+        // WebP 预览不做白底合成，应仍保留半透明 alpha。
+        assertNotNull(caches.staticBitmap(packId, sticker))
+        val previewFile = caches.staticFile(hash)
+        val preview = ImageKodec.decode(previewFile.readBytes())
+        assertEquals(0, preview[0, 0] ushr 24)
+        val semiAlpha = preview[1, 1] ushr 24
+        assertTrue("预览应保留半透明 alpha，而不是变成不透明：$semiAlpha", semiAlpha in 100..150)
+        cleanCache(caches, hash)
+    }
+
+    @Test
     fun animatedWebpIsConvertedToAnimatedGif(): Unit = runBlocking {
         val caches = StickerCaches(context, scope)
         caches.cleanupJob.join()
         val hash = "7777777777777777"
         val first = gradientBitmap(64, 64)
+        first.argb[0] = 0x80FF0000.toInt()
         val second = KiteBitmap(
             64,
             64,
@@ -150,7 +188,7 @@ class StickerCachesShareTest {
         )
         val bytes = ImageKodec.encodeWebp(
             animation,
-            WebpEncodeOptions { quality = 80 },
+            WebpEncodeOptions { lossless = true },
         )
         assertEquals(2, ImageKodec.probe(bytes).frameCount)
         val source = prepareSource(hash, "webp", bytes)
@@ -165,6 +203,13 @@ class StickerCachesShareTest {
         assertEquals(64, info.width)
         assertEquals(64, info.height)
         assertEquals(2, info.frameCount)
+        val decoded = ImageKodec.decodeAnimation(share.readBytes())
+        assertColorClose(
+            "动画帧的半透明像素也应合成到白色底",
+            0xFFFF7F7F.toInt(),
+            decoded.frames[0].bitmap[0, 0],
+            tolerance = 32,
+        )
         cleanCache(caches, hash)
     }
 
@@ -224,7 +269,7 @@ class StickerCachesShareTest {
     @Test
     fun startupCleanupRemovesOldGenerationsAndLegacyDirs(): Unit = runBlocking {
         val temp = File(context.cacheDir, "temp")
-        val oldGeneration = File(temp, "sticker-v1").apply { mkdirs() }
+        val oldGeneration = File(temp, "sticker-v2").apply { mkdirs() }
         File(oldGeneration, "marker").writeText("old")
         val legacyThumb = File(temp, "thumb").apply { mkdirs() }
         File(legacyThumb, "marker").writeText("old")
@@ -240,8 +285,20 @@ class StickerCachesShareTest {
         assertFalse(legacyThumb.exists())
         assertFalse(legacyShare.exists())
         assertFalse(legacyAnim.exists())
-        assertTrue(File(temp, "sticker-v2/thumb").isDirectory)
-        assertTrue(File(temp, "sticker-v2/share").isDirectory)
+        assertTrue(File(temp, "sticker-v3/thumb").isDirectory)
+        assertTrue(File(temp, "sticker-v3/share").isDirectory)
+    }
+
+    private fun assertColorClose(message: String, expected: Int, actual: Int, tolerance: Int = 2) {
+        val expectedAlpha = expected ushr 24
+        val actualAlpha = actual ushr 24
+        assertEquals("$message（alpha）", expectedAlpha, actualAlpha)
+        val channels = listOf(16, 8, 0)
+        channels.forEach { shift ->
+            val e = (expected ushr shift) and 0xFF
+            val a = (actual ushr shift) and 0xFF
+            assertTrue("$message：期望 ${expected.toUInt().toString(16)}，实际 ${actual.toUInt().toString(16)}", abs(e - a) <= tolerance)
+        }
     }
 
     private fun prepareSource(hash: String, ext: String, bytes: ByteArray): File {
